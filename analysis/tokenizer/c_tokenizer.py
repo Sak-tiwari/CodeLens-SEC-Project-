@@ -137,7 +137,23 @@ def tokenize(code):
     return [t for t in scan(code) if t.kind != "comment"]
 
 
-# Library names that are part of the language environment, not "user" names.
+# ---------------------------------------------------------------------------
+# Literal and identifier normalization (levels 3 and 4)
+# ---------------------------------------------------------------------------
+# Variable names are the programmer's free choice: one student writes `sum`,
+# another writes `total` for the same job. Numbers and texts change easily
+# too. So for comparison we replace them with general labels:
+#
+#   sum, total, x   -> ID        (identifier normalization, level 4)
+#   10, 3.14        -> NUMBER    (literal normalization, level 3)
+#   "hello"         -> STRING
+#   'a'             -> CHAR
+#
+# Keywords (for, if, int) and operators (+=, <=) keep their own labels,
+# because they describe the program's structure.
+
+# Library names that are part of the language environment, not names the
+# student chose. user_identifiers() leaves these out.
 STD_NAMES = {
     "main", "printf", "scanf", "puts", "gets", "fgets", "getchar", "putchar",
     "malloc", "calloc", "realloc", "free", "strlen", "strcpy", "strcmp",
@@ -146,24 +162,47 @@ STD_NAMES = {
     "atoi", "memset", "memcpy", "fprintf", "fscanf", "sprintf", "sscanf",
 }
 
+_LITERAL_KINDS = ("number", "string", "char")
+
 
 def token_names(code, normalize_identifiers=True, normalize_literals=True):
     """Token sequence used by the similarity measures.
 
     With both flags on (default) user identifiers become ID and literals
     become NUMBER / STRING / CHAR while keywords and operators are preserved.
+
+        int sum = 10;     ->   INT ID ASSIGN NUMBER SEMICOLON
+        int total = 25;   ->   INT ID ASSIGN NUMBER SEMICOLON   (same!)
+
+    Turn a flag off to keep the real text instead, which is useful for the
+    before/after experiments:
+
+        token_names("int sum = 10;", normalize_identifiers=False)
+            -> ["INT", "sum", "ASSIGN", "NUMBER", "SEMICOLON"]
+
+    Note: every identifier becomes ID, including library names such as
+    printf. #include lines appear as one PREPROC token.
     """
-    out = []
-    for t in tokenize(code):
-        if t.kind == "ident" and not normalize_identifiers:
-            out.append(t.lexeme)
-        elif t.kind in ("number", "string", "char") and not normalize_literals:
-            out.append(t.lexeme)
+    names = []
+    for token in tokenize(code):
+        if token.kind == "ident" and not normalize_identifiers:
+            names.append(token.lexeme)           # keep the real name
+        elif token.kind in _LITERAL_KINDS and not normalize_literals:
+            names.append(token.lexeme)           # keep the real value
         else:
-            out.append(t.name)
-    return out
+            names.append(token.name)             # use the general label
+    return names
 
 
 def user_identifiers(code):
-    """Set of identifier lexemes that are not keywords or library names."""
-    return {t.lexeme for t in tokenize(code) if t.kind == "ident" and t.lexeme not in STD_NAMES}
+    """Set of names the student chose (not keywords, not library names).
+
+        user_identifiers('int sum; printf("%d", sum);')  ->  {"sum"}
+
+    Used by the dashboard to explain a pair, e.g. "identifiers mostly renamed".
+    """
+    return {
+        token.lexeme
+        for token in tokenize(code)
+        if token.kind == "ident" and token.lexeme not in STD_NAMES
+    }
