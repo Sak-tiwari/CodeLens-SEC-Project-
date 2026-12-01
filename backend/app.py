@@ -201,6 +201,28 @@ def demo_reset():
     return jsonify(ok=True)
 
 
+@app.post("/api/admin/import/itsp")
+def admin_import_itsp():
+    """Import ITSP problems from datasets/ITSP/dataset (instructor only).
+
+    JSON body (all optional): {"labs": ["Lab-3"], "problems": ["2810"], "evaluate": true}
+    The dataset folder is fixed on the server; clients cannot choose a path.
+    Importing everything with evaluate=true takes minutes, so the command line
+    (python -m backend.itsp_import) is recommended for a full import.
+    """
+    require_instructor()
+    from backend import itsp_import
+    d = request.get_json(silent=True) or {}
+    try:
+        summary = itsp_import.import_itsp(labs=d.get("labs"), problem_ids=d.get("problems"),
+                                          evaluate=bool(d.get("evaluate", True)))
+    except FileNotFoundError:
+        abort(400, "ITSP dataset not found. Run: git clone --depth 1 https://github.com/jyi/ITSP.git datasets/ITSP")
+    except ValueError as e:
+        abort(400, str(e))
+    return jsonify(summary), 201
+
+
 def create_app(seed_if_empty=True):
     db.init_db()
     if seed_if_empty and not svc.one("SELECT 1 x FROM assignments"):
