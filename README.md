@@ -1,4 +1,4 @@
-# CodeLens
+# CodeLens 
 #### Automated C Programming Assessment and Structural Code Similarity Analysis Platform made as SEC project for 3rd SEM.
 
 ## Table of Contents
