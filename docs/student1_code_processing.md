@@ -20,7 +20,8 @@ ITSP files ─► parse ─► remove comments ─► clean whitespace ─► to
 | 6 | N-grams | `analysis/tokenizer/ngrams.py` | `ngram_list`, `ngram_set`, `token_frequencies` |
 | – | Hand-over to Student 2 | `analysis/prepare.py` | `prepare_submission` |
 | – | Export for experiments | `experiments/build_itsp_submissions.py` | writes `output/itsp_submissions.json` |
-| – | Tests | `tests/test_student1_code_processing.py` | 39 tests |
+| – | Import into the dashboard | `backend/itsp_import.py`, `POST /api/admin/import/itsp` | `import_itsp` |
+| – | Tests | `tests/test_student1_code_processing.py`, `tests/test_itsp_import.py` | 39 + 8 tests |
 
 ## One example, step by step
 
@@ -53,9 +54,50 @@ python -m analysis.dataset.itsp_parser datasets/ITSP/dataset
 python -m experiments.build_itsp_submissions            # all 1,322 programs
 python -m experiments.build_itsp_submissions --only correct
 
-# 4. Run the tests
-python -m pytest tests/test_student1_code_processing.py -v
+# 4. Load ITSP into the dashboard database (compiles and tests every program)
+python -m backend.app                     # start once first so the demo data is created, then stop it
+python -m backend.itsp_import             # all 74 problems
+python -m backend.itsp_import --labs Lab-3 --no-run   # quick partial import, no compiling
+
+# 5. Run the tests
+python -m pytest tests/test_student1_code_processing.py tests/test_itsp_import.py -v
 ```
+
+## Importing ITSP into the dashboard
+
+| ITSP | Database |
+|---|---|
+| problem folder (e.g. `Lab-3/2810`) | `assignments` row, `external_ref = "itsp:2810"` |
+| `in.2810.N.txt` + `out.2810.N.txt` | `test_cases` row |
+| `270010_buggy.c` | `submissions` version 1 of user `ITSP 270010` |
+| `270010_correct.c` | `submissions` version 2 of the same user |
+
+- The dataset's results note is **never stored**; only the student's code is.
+- Importing again skips problems that are already in the database.
+- After compiling and testing, the importer compares each program's pass count
+  with the grade recorded in the dataset and prints how often they agree.
+- **Demo lab → Reset demo data** deletes the whole database, ITSP included;
+  run the importer again afterwards.
+
+### Result of a full import (macOS, Apple clang 21, 4 workers, about 9 minutes)
+
+| | PASS | WRONG_ANSWER | RUNTIME_ERROR | TIMEOUT | COMPILATION_ERROR |
+|---|---:|---:|---:|---:|---:|
+| 661 buggy versions | 3 | 581 | 64 | 12 | 1 |
+| 661 correct versions | 589 | 46 | 22 | 3 | 1 |
+
+- **89.5 %** of programs (1,165 / 1,301 comparable) get the same pass count as
+  the grade recorded in the dataset.
+- Before the compiler-flag fix in `backend/execution.py`, 61 programs failed to
+  compile, because GCC 14+ and Clang reject pre-C99 code that the 2017 course
+  compiler accepted. After the fix only 2 do.
+- Of the remaining failing test runs of "correct" programs, 34 differ from the
+  expected output **only in whitespace** (our checker ignores trailing spaces
+  and blank lines, not spaces inside a line). The others are real differences,
+  mostly undefined behaviour (e.g. uninitialised variables) that happened to
+  work on the original machines.
+- The largest problem (#2825, 44 programs, 946 pairs) takes about 16 s the
+  first time its similarity view opens; results are cached afterwards.
 
 ## Facts about the ITSP dataset
 
