@@ -15,22 +15,13 @@ side by side for the dashboard's pipeline viewer.
 """
 import re
 
-from analysis.tokenizer.c_tokenizer import scan, tokenize, token_names
+# Level 2 (comment removal) has its own file; it is imported here so that
+# `from analysis.preprocessing.normalizer import strip_comments` keeps working.
+from analysis.preprocessing.comments import strip_comments
+from analysis.tokenizer.c_tokenizer import tokenize, token_names
 
 # A "word character" is a letter, digit or underscore.
 _WORD = re.compile(r"[A-Za-z0-9_]")
-
-
-def strip_comments(code):
-    """Remove // and /* */ comments without touching string/char literals."""
-    out, pos = [], 0
-    for t in scan(code):
-        if t.kind == "comment":
-            out.append(code[pos:t.start])
-            out.append(" " if t.lexeme.startswith("/*") else "")
-            pos = t.end
-    out.append(code[pos:])
-    return "".join(out)
 
 
 # ---------------------------------------------------------------------------
