@@ -20,6 +20,18 @@ MAX_INPUT = 100_000
 MAX_OUTPUT = 64 * 1024
 COMPILE_TIMEOUT = 20
 
+# Introductory programs (e.g. ITSP, written for 2017-era GCC) often use pre-C99
+# habits: calling a function without its #include, implicit `int`, `a < b < c`.
+# GCC 14+ and recent Clang (macOS "gcc") reject these as errors by default,
+# while the original course compiler only warned. Keep them as warnings so a
+# program is judged on its behaviour, like it was in the course.
+COMPILE_FLAGS = [
+    "-std=gnu11", "-O0", "-w",
+    "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int",
+    "-Wno-error=int-conversion", "-Wno-error=incompatible-pointer-types",
+    "-Wno-error=parentheses", "-Wno-error=return-type",
+]
+
 PASS, WRONG, COMPILE_ERR, RUNTIME_ERR, TIMEOUT = "PASS", "WRONG_ANSWER", "COMPILATION_ERROR", "RUNTIME_ERROR", "TIMEOUT"
 
 
@@ -67,7 +79,7 @@ def compile_c(code, workdir):
     with open(src, "w", encoding="utf-8", newline="\n") as f:
         f.write(code)
     try:
-        p = subprocess.run([GCC, "-std=gnu11", "-O0", "-w", "-o", exe, src, "-lm"], capture_output=True, text=True, timeout=COMPILE_TIMEOUT, cwd=workdir)
+        p = subprocess.run([GCC, *COMPILE_FLAGS, "-o", exe, src, "-lm"], capture_output=True, text=True, timeout=COMPILE_TIMEOUT, cwd=workdir)
     except subprocess.TimeoutExpired:
         return False, None, "Compilation timed out."
     log = (p.stderr or "").replace(workdir + os.sep, "").replace(workdir, "")[:4000]
