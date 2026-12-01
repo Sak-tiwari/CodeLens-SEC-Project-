@@ -88,6 +88,16 @@ class TestOldStyleC(unittest.TestCase):
         self.assertEqual(r["overall_status"], "PASS", r["compile_log"])
 
 
+class TestOutputComparison(unittest.TestCase):
+    def test_whitespace_inside_lines_is_ignored(self):
+        self.assertEqual(execution.normalize_output("Sum =  5\t\n"), execution.normalize_output("Sum = 5"))
+        self.assertEqual(execution.normalize_output("  1 2   3  \r\n\n\n"), "1 2 3")
+
+    def test_line_breaks_and_content_still_matter(self):
+        self.assertNotEqual(execution.normalize_output("1\n2"), execution.normalize_output("1 2"))
+        self.assertNotEqual(execution.normalize_output("Sum=5"), execution.normalize_output("Sum = 5"))
+
+
 class TestItspImportApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

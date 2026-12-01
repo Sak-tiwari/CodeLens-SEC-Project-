@@ -65,7 +65,14 @@ def _limits(timeout):
 
 
 def normalize_output(text):
-    lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n")]
+    """Canonical form of program output for PASS / WRONG_ANSWER checks.
+
+    Whitespace is not significant, like most course judges: runs of spaces and
+    tabs inside a line count as one space, leading/trailing spaces and blank
+    lines at the end are ignored. Line breaks between values still matter.
+        "Sum =  5 \\r\\n\\n"  ->  "Sum = 5"
+    """
+    lines = [" ".join(ln.split()) for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     while lines and lines[-1] == "":
         lines.pop()
     return "\n".join(lines)
