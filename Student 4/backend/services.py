@@ -60,8 +60,8 @@ def evaluate_submission(sid, timeout=2.0):
             (result["compile_status"], result["compile_log"], result["score"], result["overall_status"], sid),
         )
         c.executemany(
-            "INSERT INTO executions(submission_id,test_id,status,execution_time,actual_output) VALUES (?,?,?,?,?)",
-            [(sid, e["test_id"], e["status"], e["execution_time"], e["actual_output"]) for e in result["executions"]],
+            "INSERT INTO executions(submission_id,test_id,status,execution_time,actual_output,note) VALUES (?,?,?,?,?,?)",
+            [(sid, e["test_id"], e["status"], e["execution_time"], e["actual_output"], e.get("note", "")) for e in result["executions"]],
         )
     return result
 
@@ -70,6 +70,32 @@ def add_submission(assignment_id, user_id, code, origin="upload", timeout=2.0):
     sid = create_submission(assignment_id, user_id, code, origin)
     evaluate_submission(sid, timeout)
     return sid
+
+
+def failure_reason(status, expected, actual, note):
+    """One plain-language sentence saying why a test did not pass ("" when it passed)."""
+    if status == execution.PASS:
+        return ""
+    if status == execution.COMPILE_ERR:
+        return "The program did not compile, so this test was not run."
+    if status == execution.TIMEOUT:
+        return (note or "Exceeded the time limit") + ". Look for an infinite loop or waiting for input the test does not give."
+    if status == execution.RUNTIME_ERR:
+        return (note or "The program stopped with an error") + ". Common causes: invalid memory access, division by zero, or main returning a non-zero value."
+    exp = execution.normalize_output(expected or "").split("\n")
+    got = execution.normalize_output(actual or "").split("\n") if (actual or "").strip() else []
+    if not got:
+        return "The program printed nothing, but output was expected."
+    for i in range(max(len(exp), len(got))):
+        e = exp[i] if i < len(exp) else None
+        g = got[i] if i < len(got) else None
+        if e != g:
+            if e is None:
+                return "Extra output on line %d: got %r." % (i + 1, g[:60])
+            if g is None:
+                return "Output stops early: line %d should be %r." % (i + 1, e[:60])
+            return "Line %d differs: expected %r, got %r." % (i + 1, e[:60], g[:60])
+    return "Output differs from the expected output."
 
 
 def submission_detail(sid, with_source=True):
@@ -82,8 +108,10 @@ def submission_detail(sid, with_source=True):
     if not s:
         return None
     s["executions"] = rows(
-        "SELECT e.test_id, e.status, e.execution_time, e.actual_output, t.input_data, t.expected_output "
+        "SELECT e.test_id, e.status, e.execution_time, e.actual_output, e.note, t.input_data, t.expected_output "
         "FROM executions e JOIN test_cases t ON t.test_id=e.test_id WHERE e.submission_id=? ORDER BY e.test_id", (sid,))
+    for e in s["executions"]:
+        e["reason"] = failure_reason(e["status"], e["expected_output"], e["actual_output"], e.get("note"))
     if not with_source:
         s.pop("source_code", None)
     return s
