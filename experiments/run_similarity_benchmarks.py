@@ -1,8 +1,11 @@
+import argparse
+import csv
 import os
 import sys
 import json
 import time
 import pickle
+import numpy as np
 import pandas as pd
 
 # Ensure parent directory is accessible for package imports
@@ -22,6 +25,7 @@ from analysis.graph.network import (
     find_connected_components
 )
 from analysis.pipeline import SimilarityAnalyzer
+from analysis.prepare import prepare_submission
 
 # Import visualization helper routines
 from experiments.visualization_helpers import (
@@ -79,6 +83,37 @@ def load_sscd_pairs(filepath):
             raw_pairs = json.load(f)
 
     return set(tuple(sorted([pair[0], pair[1]])) for pair in raw_pairs)
+
+
+def load_sscd_fragments(sscd_dir, n=3):
+    """Load the SSCD C clone pairs as code fragments plus the set of known clone pairs.
+
+    Each side of a pair (file + line range from dataset_c.csv) becomes one
+    "submission" with the same fields as the ITSP records, so the clone pairs
+    can be looked up in the pairwise results by ID. Returns (fragments, clone_pairs).
+    """
+    csv_path = os.path.join(sscd_dir, "dataset_c.csv")
+    if not os.path.exists(csv_path):
+        print(f"ERROR: SSCD dataset_c.csv not found in: {sscd_dir}")
+        return [], set()
+
+    fragments, clone_pairs = {}, set()
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            ids = []
+            for path_col, start_col, end_col in (("private_path", "private_start_line", "private_end_line"),
+                                                 ("os_path", "os_path_start_line", "os_path_end_line")):
+                rel, start, end = row[path_col], int(row[start_col]), int(row[end_col])
+                frag_id = f"{rel}:{start}-{end}"
+                if frag_id not in fragments:
+                    with open(os.path.join(sscd_dir, rel), encoding="utf-8", errors="replace") as src:
+                        code = "\n".join(src.read().splitlines()[start - 1:end])
+                    p = prepare_submission(frag_id, code, n)
+                    p["text"] = " ".join(p["tokens"])      # same raw-text representation as the ITSP records
+                    fragments[frag_id] = p
+                ids.append(frag_id)
+            clone_pairs.add(tuple(sorted(ids)))
+    return list(fragments.values()), clone_pairs
 
 
 def validate_datasets(submissions, clone_pairs):
@@ -142,55 +177,89 @@ def generate_explainable_similarity(submission_a, submission_b, weights=None):
 
 
 # --- Main Experiment Suite Runner ---
-def main():
-    # Configure dataset paths
-    ITSP_PATH = '/content/drive/MyDrive/CodeLens/itsp_submissions.json'
-    SSCD_PATH = '/content/drive/MyDrive/CodeLens/sscd_clone_pairs.json'
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="CodeLens similarity experiments (4, 5, 7, 8, 9) with plots.")
+    ap.add_argument("--itsp", default=os.path.join(ROOT, "output", "itsp_submissions.json"),
+                    help="ITSP records from: python -m experiments.build_itsp_submissions")
+    ap.add_argument("--sscd-dir", default=os.path.join(ROOT, "datasets", "SSCD", "dataset-01"),
+                    help="SSCD folder containing dataset_c.csv and dataset_c/")
+    ap.add_argument("--limit", type=int, default=300,
+                    help="use the first N ITSP programs for experiments 7/8 and the plots "
+                         "(all 1,322 = 873k pairs, which takes very long; default 300)")
+    ap.add_argument("--out", default=os.path.join(ROOT, "output", "figures"), help="folder for the PNG charts")
+    args = ap.parse_args(argv)
+    itsp_path, sscd_dir = os.path.abspath(args.itsp), os.path.abspath(args.sscd_dir)
 
     # 1. Ingest Data
-    itsp_data = load_itsp_submissions(ITSP_PATH)
-    sscd_clone_pairs = load_sscd_pairs(SSCD_PATH)
+    itsp_data = load_itsp_submissions(itsp_path)
+    if args.limit and len(itsp_data) > args.limit:
+        print(f"Using the first {args.limit} of {len(itsp_data)} ITSP programs (--limit).")
+        itsp_data = itsp_data[:args.limit]
+    sscd_frags, sscd_clone_pairs = load_sscd_fragments(sscd_dir)
 
     # 2. Validate Data Integrity (Halt execution on missing/invalid input)
-    if not validate_datasets(itsp_data, sscd_clone_pairs):
+    if not validate_datasets(itsp_data, sscd_clone_pairs) or not sscd_frags:
         sys.exit(1)
 
+    os.makedirs(args.out, exist_ok=True)
+    os.chdir(args.out)          # the plot helpers save PNGs to the current folder
     analyzer = SimilarityAnalyzer()
 
-  
     # EXPERIMENT 5: SSCD Clone Detection Evaluation
+    # Known clones are SSCD fragment pairs, so they are scored among the SSCD
+    # fragments (not among ITSP programs, which never contain them).
     print("--- Experiment 5: SSCD Clone Detection Evaluation ---")
-    analysis_results = analyzer.analyze_all_submissions(itsp_data)
-    pairwise = analysis_results.get('pairwise_results', [])
+    print(f"{len(sscd_frags)} fragments, {len(sscd_frags) * (len(sscd_frags) - 1) // 2} pairs, "
+          f"{len(sscd_clone_pairs)} known clones")
+    sscd_pairwise = analyzer.analyze_all_submissions(sscd_frags).get('pairwise_results', [])
 
     thresholds_exp5 = [0.50, 0.60, 0.70, 0.80, 0.90]
     for t in thresholds_exp5:
-        detected = 0
-        for res in pairwise:
-            pair_id = tuple(sorted([res['sub_a'], res['sub_b']]))
-            if pair_id in sscd_clone_pairs and res['scores']['composite'] >= t:
-                detected += 1
+        detected = flagged_other = 0
+        for res in sscd_pairwise:
+            if res['scores']['composite'] >= t:
+                if tuple(sorted([res['sub_a'], res['sub_b']])) in sscd_clone_pairs:
+                    detected += 1
+                else:
+                    flagged_other += 1
 
         recall = detected / len(sscd_clone_pairs) if sscd_clone_pairs else 0.0
-        print(f"Threshold T={t:.2f} | CloneRecall(T) = {recall:.2%} ({detected}/{len(sscd_clone_pairs)})")
+        print(f"Threshold T={t:.2f} | CloneRecall(T) = {recall:.2%} ({detected}/{len(sscd_clone_pairs)}) "
+              f"| other pairs flagged: {flagged_other}")
 
+    # ITSP analysis used by experiments 7 and the plots
+    analysis_results = analyzer.analyze_all_submissions(itsp_data)
+    pairwise = analysis_results.get('pairwise_results', [])
 
-  
     # EXPERIMENT 4: Token N-Gram Evaluation
     print("\n--- Experiment 4: Token N-Gram Evaluation ---")
     def get_ngrams(tokens, n):
         return set("_".join(tokens[i:i + n]) for i in range(len(tokens) - n + 1))
 
-    sample_pair = (itsp_data[0]['tokens'], itsp_data[1]['tokens'])
+    # Mean over all pairs of DIFFERENT students solving the same problem. (A single
+    # pair is not representative, and a student's own buggy/correct versions are
+    # often token-identical, which gives 1.0 for every n.)
+    def student_of(rec):
+        parts = str(rec['id']).split('_')
+        return parts[1] if len(parts) >= 3 else rec['id']
+
+    first_problem = [x for x in itsp_data if x.get('problem_id') == itsp_data[0].get('problem_id')]
+    sample_pairs_n = [(a['tokens'], b['tokens']) for i, a in enumerate(first_problem)
+                      for b in first_problem[i + 1:] if student_of(a) != student_of(b)]
+    if not sample_pairs_n:
+        sample_pairs_n = [(itsp_data[0]['tokens'], itsp_data[1]['tokens'])]
+    print(f"Problem {itsp_data[0].get('problem_id')}: mean over {len(sample_pairs_n)} pairs of different students")
     n_sizes = [2, 3, 4, 5]
     n_gram_scores = []
 
     for n in n_sizes:
-        ngrams_a = get_ngrams(sample_pair[0], n)
-        ngrams_b = get_ngrams(sample_pair[1], n)
-        sim = calculate_jaccard_similarity(ngrams_a, ngrams_b)
+        sims = [calculate_jaccard_similarity(get_ngrams(a, n), get_ngrams(b, n)) for a, b in sample_pairs_n]
+        sim = sum(sims) / len(sims)
         n_gram_scores.append(sim)
-        print(f"N={n} | Jaccard Similarity: {sim:.4f}")
+        print(f"N={n} | Mean Jaccard Similarity: {sim:.4f}")
 
     plot_ngram_sensitivity(n_sizes, n_gram_scores)
 
@@ -268,17 +337,18 @@ def main():
     # EXPERIMENT 9: Candidate Filtering Efficiency
     print("\n--- Experiment 9: Candidate Filtering Efficiency ---")
     filter_thresholds = [0.4, 0.5, 0.6, 0.7, 0.8]
-    n_subs = len(itsp_data)
+    # Measured on the SSCD fragments, where the known clones are.
+    n_subs = len(sscd_frags)
     total_pairs = (n_subs * (n_subs - 1)) // 2
 
     precomputed_ratios = []
     for i in range(n_subs):
-        len_a = itsp_data[i]['length']
-        id_a = itsp_data[i]['id']
+        len_a = sscd_frags[i]['length']
+        id_a = sscd_frags[i]['id']
 
         for j in range(i + 1, n_subs):
-            len_b = itsp_data[j]['length']
-            id_b = itsp_data[j]['id']
+            len_b = sscd_frags[j]['length']
+            id_b = sscd_frags[j]['id']
 
             ratio = min(len_a, len_b) / max(len_a, len_b) if max(len_a, len_b) > 0 else 1.0
             is_clone = tuple(sorted([id_a, id_b])) in sscd_clone_pairs
@@ -303,7 +373,7 @@ def main():
   
     # Generate Heatmap, Z-Score Distribution, and Explainable Breakdown Plots
     if len(sub_ids) >= 2:
-        plot_similarity_matrix_heatmap(matrix[:30, :30], sub_ids[:30])
+        plot_similarity_matrix_heatmap(np.array(matrix)[:30, :30], sub_ids[:30])
 
     composite_scores = [res['scores']['composite'] for res in pairwise]
     if composite_scores:
@@ -325,7 +395,7 @@ def main():
         report_data.append({'Case': case_label, 'Metric': 'Composite', 'Score': diag['composite']})
 
     plot_explainable_breakdown(pd.DataFrame(report_data))
-    print("\nExperiment suite execution complete. Generated high-resolution PNG charts.")
+    print(f"\nExperiment suite execution complete. PNG charts saved in {os.getcwd()}")
 
 
 if __name__ == "__main__":
