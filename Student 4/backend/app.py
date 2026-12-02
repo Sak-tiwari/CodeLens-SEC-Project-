@@ -12,13 +12,18 @@ from flask import Flask, abort, g, jsonify, redirect, request, send_from_directo
 from analysis.preprocessing.normalizer import representations
 from backend import auth
 from backend import database as db
-from backend import demo_data, execution
+from backend import demo_data, runner
 from backend import services as svc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 app = Flask(__name__, static_folder=os.path.join(ROOT, "frontend"), static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
 app.config["REQUIRE_LOGIN"] = True   # create_app(require_login=False) turns the login off (tests only)
+if os.environ.get("VERCEL"):
+    # Behind Vercel's proxy: take the visitor's address from X-Forwarded-For, so the
+    # wrong-password and contact-form limits apply per visitor, not to everyone at once.
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
 PUBLIC_API = {"/api/login", "/api/login/students", "/api/contact"}
 
@@ -129,6 +134,9 @@ def login():
         return jsonify(error="Too many wrong passwords. Wait a minute and try again."), 429
     data = request.get_json(silent=True) or {}
     who = data.get("role")
+    if not auth.passwords_configured():
+        return jsonify(error="Sign-in is not set up yet: the site owner must set CODELENS_TEACHER_PASSWORD "
+                             "and CODELENS_STUDENT_PASSWORD."), 503
     if not auth.check_password(who, data.get("password")):
         auth.record_failure(addr)
         return jsonify(error="Wrong password"), 401
@@ -158,7 +166,7 @@ def logout():
 @app.get("/api/health")
 def health():
     return jsonify(
-        gcc=execution.gcc_version(),
+        gcc=runner.gcc_version(),
         assignments=svc.one("SELECT COUNT(*) n FROM assignments")["n"],
         submissions=svc.one("SELECT COUNT(*) n FROM submissions")["n"],
         samples=list(demo_data.SAMPLES.keys()),

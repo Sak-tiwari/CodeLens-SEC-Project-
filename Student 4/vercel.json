@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "rm -rf public && cp -R frontend public",
+  "functions": {
+    "app.py": { "maxDuration": 300 }
+  }
+}

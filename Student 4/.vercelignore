@@ -1,0 +1,11 @@
+.venv
+venv
+__pycache__
+*.pyc
+*.db
+.pytest_cache
+.vercel
+public
+tests
+docs
+experiments

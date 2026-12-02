@@ -1,2 +1,6 @@
 flask>=3.0
 pytest>=7.0
+# Vercel deployment only (imported lazily; local runs and tests do not need them):
+psycopg[binary]>=3.2      # PostgreSQL (Neon) when DATABASE_URL is set
+psycopg_pool>=3.2
+vercel>=0.13              # Vercel Sandbox: compiles and runs submissions on Vercel

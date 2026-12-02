@@ -13,7 +13,7 @@ from analysis.similarity.metrics import (
 from analysis.statistics.outliers import compute_batch_statistics, filter_candidates
 from analysis.transforms import TRANSFORMS, apply_transform
 from backend import database as db
-from backend import demo_data, execution
+from backend import demo_data, execution, runner
 
 DEFAULT_WEIGHTS = {"raw": 0.10, "cosine": 0.25, "ngram": 0.55, "length": 0.10, "lcs": 0.0}
 
@@ -53,7 +53,7 @@ def create_submission(assignment_id, user_id, code, origin="upload"):
 def evaluate_submission(sid, timeout=2.0):
     """Compile the stored program, run every test and record the results."""
     sub = one("SELECT assignment_id, source_code FROM submissions WHERE submission_id=?", (sid,))
-    result = execution.evaluate(sub["source_code"], get_tests(sub["assignment_id"]), timeout)
+    result = runner.evaluate(sub["source_code"], get_tests(sub["assignment_id"]), timeout)
     with db.connect() as c:
         c.execute(
             "UPDATE submissions SET compile_status=?, compile_log=?, score=?, overall_status=? WHERE submission_id=?",
@@ -360,7 +360,7 @@ def run_transformation_experiment(base_code, assignment_id, run_tests=True):
             out.append({"key": key, "kind": kind, "label": label, "applicable": False})
             continue
         comps = ANALYSIS.components(base, ANALYSIS.prep(new), 3)
-        ev = execution.evaluate(new, tests) if tests else None
+        ev = runner.evaluate(new, tests) if tests else None
         out.append({
             "key": key, "kind": kind, "label": label, "applicable": True, "code": new,
             "scores": dict(comps, composite=calculate_composite_score(comps, DEFAULT_WEIGHTS)),
