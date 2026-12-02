@@ -57,7 +57,7 @@ def err(e):
 
 @app.route("/")
 def index():
-    return send_from_directory(app.static_folder, "index.html")
+    return ("The dashboard lives in the Student 4 folder. Run it with: cd \"Student 4\" then python -m backend.app", 200, {"Content-Type": "text/plain; charset=utf-8"})
 
 
 @app.get("/api/health")
