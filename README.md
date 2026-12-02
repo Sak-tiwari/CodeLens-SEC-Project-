@@ -150,7 +150,7 @@ codelens/
 ├── datasets/        (itsp/, sscd/)
 ├── backend/         (database/, submissions/, execution/, api/)
 ├── analysis/        (preprocessing/, tokenizer/, similarity/, graph/, statistics/)
-├── frontend/
+├── frontend/        (removed: the dashboard is in Student 4/frontend)
 ├── tests/
 ├── experiments/
 ├── docs/
