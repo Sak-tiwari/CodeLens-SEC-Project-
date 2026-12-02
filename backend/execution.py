@@ -146,12 +146,16 @@ def evaluate(code, tests, timeout=2.0):
             execs = [{"test_id": t["test_id"], "status": COMPILE_ERR, "execution_time": 0.0, "actual_output": "", "note": ""} for t in tests]
             return {"compile_status": COMPILE_ERR, "compile_log": log, "executions": execs, "passed": 0, "total": len(tests), "score": 0.0, "overall_status": COMPILE_ERR}
         execs, passed = [], 0
+        timeout_confirmed = False
         for t in tests:
             status, actual, elapsed, note = run_one(exe, workdir, t["input_data"], timeout)
-            if status == TIMEOUT:
+            if status == TIMEOUT and not timeout_confirmed:
                 # A busy machine (or macOS scanning a freshly built binary) can delay a
-                # normally fast run past the limit. Only a second timeout counts.
+                # normally fast run past the limit, so the first timeout is re-run once.
+                # Once a timeout repeats, the program really loops: later timeouts count
+                # immediately, so an infinite loop costs one extra run, not one per test.
                 status, actual, elapsed, note = run_one(exe, workdir, t["input_data"], timeout)
+                timeout_confirmed = status == TIMEOUT
             if status is None:
                 status = PASS if normalize_output(actual) == normalize_output(t["expected_output"]) else WRONG
             passed += status == PASS
