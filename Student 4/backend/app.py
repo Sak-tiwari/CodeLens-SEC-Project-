@@ -61,6 +61,12 @@ def index():
     return send_from_directory(app.static_folder, "index.html")
 
 
+@app.route("/landing/")
+def landing():
+    """Public landing page. Its "Try Codelens" buttons lead to the sign-in page at "/"."""
+    return send_from_directory(os.path.join(app.static_folder, "landing"), "index.html")
+
+
 @app.get("/api/login/students")
 def login_students():
     """Names only, so the sign-in form can offer them before anyone is signed in."""
