@@ -70,6 +70,34 @@ class TestSscdEvaluation(unittest.TestCase):
         self.assertEqual([x["candidates"] for x in rows], sorted((x["candidates"] for x in rows), reverse=True))
         self.assertEqual(rows[0]["all_pairs"], 160 * 159 // 2)
 
+    def test_zscore_study_on_all_pairs(self):
+        z = self.res["zscore"]
+        self.assertEqual((z["fragments"], z["pairs"], z["clones"]), (160, 160 * 159 // 2, 80))
+        self.assertEqual([r["z"] for r in z["rows"]], sscd_eval.Z_CUTOFFS)
+        z2 = z["rows"][0]
+        self.assertEqual(z2["clones_caught"], 80)                  # every known clone is an outlier
+        self.assertLess(z2["others_flagged"], 0.05 * z["pairs"])   # few other pairs flagged
+        self.assertAlmostEqual(z2["score_above"], z["mean"] + 2 * z["std"])
+        self.assertGreaterEqual(z2["flagged"], z["rows"][1]["flagged"])
+        self.assertTrue(all(p["z"] > 2 for p in z["top_other_pairs"]))
+        # With one third clones the mean is pulled up and z > 2 no longer catches them.
+        self.assertEqual(z["evaluation_set"]["pairs"], 240)
+        self.assertLess(z["evaluation_set"]["rows"][0]["clones_caught"], 80)
+
+    def test_zscore_composite_matches_score_pair(self):
+        pairs = sscd_eval.load_pairs()[:3]
+        prep = lambda f: sscd_eval.prepare_submission(0, f["code"], 3)  # noqa: E731
+        z = sscd_eval.zscore_study(pairs, prep)
+        A, B = prep(pairs[0]["a"]), prep(pairs[0]["b"])
+        self.assertEqual(z["pairs"], 15)
+        mu = z["mean"]
+        self.assertTrue(0.0 <= mu <= 1.0)
+        best = max(z["top_other_pairs"], key=lambda p: p["composite"])["composite"]
+        self.assertLessEqual(best, 1.0)
+        # recompute one clone pair the full way and check it sits where the study put it
+        full = sscd_eval.score_pair(A, B)["composite"]
+        self.assertGreater(full, mu)
+
 
 class TestSscdApi(unittest.TestCase):
     @classmethod

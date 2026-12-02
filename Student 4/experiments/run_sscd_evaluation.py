@@ -1,4 +1,4 @@
-"""Experiments 5 and 9 on the SSCD C clone pairs. Writes experiments/results/sscd_*.{json,csv}.
+"""Experiments 5 and 9 on the SSCD C clone pairs, plus the z-score flag on all fragment pairs. Writes experiments/results/sscd_*.{json,csv}.
 
     python experiments/run_sscd_evaluation.py
 """
@@ -33,6 +33,10 @@ def main():
             w.writerow([r["kind"], r["index"], r["granularity"], r["a"]["file"], f'{r["a"]["start"]}-{r["a"]["end"]}',
                         r["b"]["file"], f'{r["b"]["start"]}-{r["b"]["end"]}'] + [round(r["scores"][m], 4) for m in sscd_eval.MEASURES])
     print(f'{res["meta"]["positives"]} clone pairs, {res["meta"]["negatives"]} sampled non-clone pairs, {res["meta"]["elapsed_ms"]} ms')
+    z = res["zscore"]
+    print(f'z-score flag on all {z["pairs"]} fragment pairs ({z["clones"]} known clones):')
+    for r in z["rows"]:
+        print(f'  z > {r["z"]}: clones caught {r["clones_caught"]}/{z["clones"]}, other pairs flagged {r["others_flagged"]}')
     print(f'{"measure":<11}{"AUC":>7}{"mean clone":>12}{"mean non-clone":>16}')
     for m, s in res["summary"].items():
         print(f'{m:<11}{s["auc"]:>7.3f}{s["mean_pos"]:>12.2f}{s["mean_neg"]:>16.2f}')

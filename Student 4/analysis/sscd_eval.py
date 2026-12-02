@@ -27,6 +27,7 @@ DEFAULT_DIR = os.path.join(ROOT, "datasets", "sscd")
 MEASURES = ["raw", "normalized", "cosine", "ngram", "length", "lcs", "composite"]
 THRESHOLDS = [0.50, 0.60, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95]
 FILTER_RATIOS = [0.4, 0.5, 0.6, 0.7, 0.8]
+Z_CUTOFFS = [2.0, 3.0]
 DEFAULT_WEIGHTS = {"raw": 0.10, "cosine": 0.25, "ngram": 0.55, "length": 0.10, "lcs": 0.0}
 
 
@@ -152,6 +153,10 @@ def evaluate(dataset_dir=DEFAULT_DIR, n=3, seed=42, weights=None):
     # how many known clone pairs does it keep?
     filt = filter_study(pairs, prep)
 
+    # z > 2 flag on every fragment pair (a realistic mix: clones are rare outliers).
+    zstudy = zscore_study(pairs, prep, n, weights, eval_scores=[r["scores"]["composite"] for r in records],
+                          eval_is_clone=[r["kind"] == "clone" for r in records])
+
     return {
         "meta": {"positives": len(pos), "negatives": len(neg), "seed": seed, "n": n,
                  "weights": weights or DEFAULT_WEIGHTS, "fragments": len(pairs) * 2,
@@ -161,7 +166,7 @@ def evaluate(dataset_dir=DEFAULT_DIR, n=3, seed=42, weights=None):
         "thresholds": THRESHOLDS, "measures": MEASURES, "summary": summary, "curves": curves,
         "ngram_sizes": ngram_sizes,
         "granularity": {g: {"count": len(v), "mean_composite": mean(v)} for g, v in by_gran.items()},
-        "filter": filt, "pairs": records,
+        "filter": filt, "zscore": zstudy, "pairs": records,
     }
 
 
@@ -180,6 +185,67 @@ def filter_study(pairs, prep, ratios=FILTER_RATIOS):
         rows.append({"t_l": tl, "all_pairs": total, "candidates": kept, "reduction": 1 - kept / total,
                      "clones_retained": retained, "clones_total": len(pairs), "retained_pct": retained / len(pairs)})
     return rows
+
+
+def _z_rows(scores, is_clone, cutoffs):
+    mu = mean(scores)
+    sd = (sum((x - mu) ** 2 for x in scores) / len(scores)) ** 0.5
+    rows = []
+    for c in cutoffs:
+        flagged = [k for x, k in zip(scores, is_clone) if sd and (x - mu) / sd > c]
+        rows.append({"z": c, "score_above": mu + c * sd, "flagged": len(flagged), "clones_caught": sum(flagged),
+                     "others_flagged": len(flagged) - sum(flagged)})
+    return mu, sd, rows
+
+
+def zscore_study(pairs, prep, n=3, weights=None, cutoffs=Z_CUTOFFS, eval_scores=None, eval_is_clone=None):
+    """How many known clones does the z-score flag catch when every fragment is compared with every other?
+
+    z = (S - mean) / std over ALL compared pairs, as in the dashboard. Among the 160 SSCD fragments
+    there are 12,720 pairs and only 80 are known clones, close to a real class where copies are rare.
+    The 240-pair evaluation set (one third clones) is reported too: there the clones pull the mean up,
+    so they are no longer outliers and z > 2 catches none of them.
+    Only measures with a non-zero weight are computed, so the composite matches score_pair().
+    """
+    weights = weights or DEFAULT_WEIGHTS
+    used = {m for m, w in weights.items() if w}
+    keys, frags, clones = [], {}, set()
+    for p in pairs:
+        ka, kb = ((f["file"], f["start"], f["end"]) for f in (p["a"], p["b"]))
+        for k, f in ((ka, p["a"]), (kb, p["b"])):
+            if k not in frags:
+                frags[k] = prep(f)
+                keys.append(k)
+        clones.add(frozenset((ka, kb)))
+    grams = {k: ngram_set(frags[k]["tokens"], n) for k in keys} if "ngram" in used else {}
+    scores, is_clone, ids = [], [], []
+    for i in range(len(keys)):
+        A = frags[keys[i]]
+        for j in range(i + 1, len(keys)):
+            B = frags[keys[j]]
+            s = {}
+            if "raw" in used:
+                s["raw"] = fast_edit.raw_similarity(A["text"], B["text"])
+            if "cosine" in used:
+                s["cosine"] = calculate_cosine_similarity(A["freq"], B["freq"])
+            if "ngram" in used:
+                s["ngram"] = calculate_jaccard_similarity(grams[keys[i]], grams[keys[j]])
+            if "length" in used:
+                s["length"] = calculate_length_similarity(A["length"], B["length"])
+            if "lcs" in used:
+                s["lcs"] = fast_edit.lcs_similarity(A["tokens"], B["tokens"])
+            scores.append(calculate_composite_score(s, weights))
+            is_clone.append(frozenset((keys[i], keys[j])) in clones)
+            ids.append((i, j))
+    mu, sd, rows = _z_rows(scores, is_clone, cutoffs)
+    top_others = sorted((x, ij) for x, ij, k in zip(scores, ids, is_clone) if not k)[-10:][::-1]
+    out = {"fragments": len(keys), "pairs": len(scores), "clones": sum(is_clone), "mean": mu, "std": sd, "rows": rows,
+           "top_other_pairs": [{"a": "%s:%d-%d" % keys[i], "b": "%s:%d-%d" % keys[j], "composite": x, "z": (x - mu) / sd if sd else 0.0}
+                               for x, (i, j) in top_others]}
+    if eval_scores:
+        e_mu, e_sd, e_rows = _z_rows(eval_scores, eval_is_clone, cutoffs)
+        out["evaluation_set"] = {"pairs": len(eval_scores), "clones": sum(eval_is_clone), "mean": e_mu, "std": e_sd, "rows": e_rows}
+    return out
 
 
 def pair_detail(dataset_dir, kind, index, n=3, seed=42):

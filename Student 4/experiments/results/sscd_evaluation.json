@@ -12,7 +12,7 @@
    "lcs": 0.0
   },
   "fragments": 160,
-  "elapsed_ms": 1096.1,
+  "elapsed_ms": 9042.3,
   "negatives_note": "Sampled comparison / non-clone candidates (two fragments from different clone groups). Not verified ground truth; inspect a subset by hand."
  },
  "thresholds": [
@@ -998,6 +998,113 @@
    "retained_pct": 0.6625
   }
  ],
+ "zscore": {
+  "fragments": 160,
+  "pairs": 12720,
+  "clones": 80,
+  "mean": 0.448153961907554,
+  "std": 0.07024926677646295,
+  "rows": [
+   {
+    "z": 2.0,
+    "score_above": 0.5886524954604799,
+    "flagged": 284,
+    "clones_caught": 80,
+    "others_flagged": 204
+   },
+   {
+    "z": 3.0,
+    "score_above": 0.6589017622369429,
+    "flagged": 91,
+    "clones_caught": 80,
+    "others_flagged": 11
+   }
+  ],
+  "top_other_pairs": [
+   {
+    "a": "dataset_c/25/private/ecodhome.c:206-229",
+    "b": "dataset_c/33/private/fineoffset_wh1080.c:124-151",
+    "composite": 0.6891665760907532,
+    "z": 3.4308203521912133
+   },
+   {
+    "a": "dataset_c/33/private/fineoffset_wh1080.c:124-151",
+    "b": "dataset_c/59/private/new_template.c:265-291",
+    "composite": 0.6848511008095243,
+    "z": 3.369389457902153
+   },
+   {
+    "a": "dataset_c/50/open_source/language_classifier_cli.c:10-49",
+    "b": "dataset_c/52/open_source/language_classifier_test.c:67-89",
+    "composite": 0.6822082468573787,
+    "z": 3.3317683684101405
+   },
+   {
+    "a": "dataset_c/49/open_source/language_classifier.c:245-268",
+    "b": "dataset_c/74/open_source/plugins.c:27-57",
+    "composite": 0.6673517335588757,
+    "z": 3.120285544741998
+   },
+   {
+    "a": "dataset_c/68/private/philips_aj3650.c:152-198",
+    "b": "dataset_c/94/private/util.c:347-404",
+    "composite": 0.6656980883974727,
+    "z": 3.0967458661477005
+   },
+   {
+    "a": "dataset_c/68/private/philips_aj3650.c:152-198",
+    "b": "dataset_c/98/private/ws2032.c:36-96",
+    "composite": 0.6645169320461379,
+    "z": 3.0799320771142398
+   },
+   {
+    "a": "dataset_c/33/private/fineoffset_wh1080.c:124-151",
+    "b": "dataset_c/67/private/output_mqtt.c:39-68",
+    "composite": 0.6623125478638253,
+    "z": 3.0485526153281532
+   },
+   {
+    "a": "dataset_c/51/open_source/language_classifier_io.c:73-98",
+    "b": "dataset_c/55/open_source/libpostal.c:230-252",
+    "composite": 0.6621322019696607,
+    "z": 3.0459853871926845
+   },
+   {
+    "a": "dataset_c/91/private/tpms_elantra2012.c:138-164",
+    "b": "dataset_c/93/private/ttx201.c:213-258",
+    "composite": 0.6618218087480248,
+    "z": 3.041566932226832
+   },
+   {
+    "a": "dataset_c/51/private/lacrosse_tx141x.c:314-348",
+    "b": "dataset_c/72/private/pulse_detect_fsk.c:168-207",
+    "composite": 0.660572114650743,
+    "z": 3.0237775067334898
+   }
+  ],
+  "evaluation_set": {
+   "pairs": 240,
+   "clones": 80,
+   "mean": 0.5777216018717777,
+   "std": 0.18262933633188563,
+   "rows": [
+    {
+     "z": 2.0,
+     "score_above": 0.9429802745355489,
+     "flagged": 0,
+     "clones_caught": 0,
+     "others_flagged": 0
+    },
+    {
+     "z": 3.0,
+     "score_above": 1.1256096108674347,
+     "flagged": 0,
+     "clones_caught": 0,
+     "others_flagged": 0
+    }
+   ]
+  }
+ },
  "pairs": [
   {
    "kind": "clone",
