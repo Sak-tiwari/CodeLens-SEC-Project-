@@ -148,6 +148,10 @@ def evaluate(code, tests, timeout=2.0):
         execs, passed = [], 0
         for t in tests:
             status, actual, elapsed, note = run_one(exe, workdir, t["input_data"], timeout)
+            if status == TIMEOUT:
+                # A busy machine (or macOS scanning a freshly built binary) can delay a
+                # normally fast run past the limit. Only a second timeout counts.
+                status, actual, elapsed, note = run_one(exe, workdir, t["input_data"], timeout)
             if status is None:
                 status = PASS if normalize_output(actual) == normalize_output(t["expected_output"]) else WRONG
             passed += status == PASS
