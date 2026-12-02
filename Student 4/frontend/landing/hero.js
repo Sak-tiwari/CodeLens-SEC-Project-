@@ -3,10 +3,10 @@
 "use strict";
 
 /* ================================================================== integration hooks
-   LOGIN_URL: where "Try Codelens" goes. The existing sign-in page is the dashboard root,
+   LOGIN_URL: where "Try Codelens" goes. The sign-in page is index.html (the root "/" opens this landing page),
    which shows the sign-in form and then routes teachers and students to their dashboards.
    Change it here if your login lives somewhere else, e.g. "/login" or "../index.html".     */
-const LOGIN_URL = "/";
+const LOGIN_URL = "/index.html";
 
 /* Called by every "Try Codelens" / data-login element. Replace the body if your app routes
    differently (for example a single-page router call instead of a full page load).        */

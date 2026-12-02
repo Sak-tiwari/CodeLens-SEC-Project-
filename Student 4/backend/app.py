@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from flask import Flask, abort, g, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 
 from analysis.preprocessing.normalizer import representations
 from backend import auth
@@ -61,12 +61,19 @@ def err(e):
 
 @app.route("/")
 def index():
+    """The first page anyone sees is the landing page, not the sign-in page."""
+    return redirect("/landing/")
+
+
+@app.route("/index.html")
+def dashboard():
+    """The sign-in page and dashboard. The landing page's "Try Codelens" buttons lead here."""
     return send_from_directory(app.static_folder, "index.html")
 
 
 @app.route("/landing/")
 def landing():
-    """Public landing page. Its "Try Codelens" buttons lead to the sign-in page at "/"."""
+    """Public landing page. Its "Try Codelens" buttons lead to the sign-in page at "/index.html"."""
     return send_from_directory(os.path.join(app.static_folder, "landing"), "index.html")
 
 

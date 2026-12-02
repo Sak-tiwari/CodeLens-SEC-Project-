@@ -35,7 +35,9 @@ class TestLogin(unittest.TestCase):
         self.assertEqual(self.c.get("/api/assignments", headers={"X-Role": "instructor"}).status_code, 401)
 
     def test_page_and_student_names_are_public(self):
-        self.assertEqual(self.c.get("/").status_code, 200)
+        self.assertEqual(self.c.get("/").status_code, 302)
+        self.assertEqual(self.c.get("/", follow_redirects=True).status_code, 200)
+        self.assertEqual(self.c.get("/index.html").status_code, 200)
         names = self.c.get("/api/login/students").get_json()
         self.assertTrue(names and set(names[0]) == {"user_id", "name"})   # no roles or other fields
 
