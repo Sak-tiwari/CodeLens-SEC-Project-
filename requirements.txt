@@ -1,2 +1,7 @@
 flask>=3.0
 pytest>=7.0
+# experiments (experiments/run_similarity_benchmarks.py)
+numpy
+pandas
+matplotlib
+seaborn
