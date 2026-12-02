@@ -104,7 +104,7 @@ class TestApi(unittest.TestCase):
         from backend.app import create_app
         from backend import services
         services.seed(reset=True)
-        cls.c = create_app(seed_if_empty=False).test_client()
+        cls.c = create_app(seed_if_empty=False, require_login=False).test_client()
 
     def test_seeded_statuses(self):
         subs = self.c.get("/api/assignments/1/submissions").get_json()

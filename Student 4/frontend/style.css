@@ -188,3 +188,21 @@ ul.reasons li{margin:4px 0}
 }
 @media (max-width:860px){.split{grid-template-columns:1fr}.slider{grid-template-columns:110px 1fr 46px}.g2{grid-template-columns:1fr}.score-row{grid-template-columns:110px 1fr 44px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---- sign-in page ---- */
+body.locked{display:block}
+body.locked>.skip,body.locked>.rail,body.locked>.shell{display:none}
+.login{display:none;min-height:100vh;align-items:center;justify-content:center;padding:24px;background:var(--bg)}
+body.locked .login{display:flex}
+.login-card{width:100%;max-width:380px;display:grid;gap:14px;background:var(--panel);border:1px solid var(--line2);padding:28px 28px 24px}
+.login-card .brand{margin-bottom:4px}
+.login-card h1{font-size:1.35rem;margin:0}
+.login-card .seg{width:100%}
+.login-card .seg button{flex:1}
+.field{display:grid;gap:5px;font-size:.78rem;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.field input,.field select{border:1px solid var(--line2);background:#fff;padding:9px 11px;border-radius:var(--r);font-size:.95rem;color:var(--ink);font-weight:400}
+.field input:focus,.field select:focus{outline:2px solid var(--blue);outline-offset:1px}
+.login-error{margin:0;color:var(--cerr);font-size:.85rem;font-weight:600}
+.login-note{margin:0;font-size:.74rem;color:var(--dim);border-top:1px solid var(--line);padding-top:10px}
+.who{font-size:.82rem;color:var(--muted)}
+.who b{color:var(--ink)}
