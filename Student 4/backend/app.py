@@ -3,10 +3,14 @@
 Run from the repository root:   python -m backend.app
 """
 import os
+import re
+import threading
+import time
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 
 from analysis.preprocessing.normalizer import representations
+from backend import auth
 from backend import database as db
 from backend import demo_data, execution
 from backend import services as svc
@@ -14,10 +18,33 @@ from backend import services as svc
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 app = Flask(__name__, static_folder=os.path.join(ROOT, "frontend"), static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
+app.config["REQUIRE_LOGIN"] = True   # create_app(require_login=False) turns the login off (tests only)
+
+PUBLIC_API = {"/api/login", "/api/login/students", "/api/contact"}
+
+
+@app.before_request
+def authenticate():
+    g.session = None
+    if not request.path.startswith("/api/") or request.path in PUBLIC_API:
+        return None
+    if app.config["REQUIRE_LOGIN"]:
+        g.session = auth.session_from_header(request.headers.get("Authorization", ""))
+        if not g.session:
+            return jsonify(error="Please sign in"), 401
+    return None
 
 
 def role():
-    return request.headers.get("X-Role", "instructor")
+    if g.get("session"):
+        return g.session["role"]
+    return request.headers.get("X-Role", "instructor")   # only reachable when login is switched off
+
+
+def current_user_id():
+    if g.get("session"):
+        return g.session["user_id"]
+    return request.headers.get("X-User-Id", type=int)
 
 
 def require_instructor():
@@ -34,7 +61,98 @@ def err(e):
 
 @app.route("/")
 def index():
+    """The first page anyone sees is the landing page, not the sign-in page."""
+    return redirect("/landing/")
+
+
+@app.route("/index.html")
+def dashboard():
+    """The sign-in page and dashboard. The landing page's "Try Codelens" buttons lead here."""
     return send_from_directory(app.static_folder, "index.html")
+
+
+@app.route("/landing/")
+def landing():
+    """Public landing page. Its "Try Codelens" buttons lead to the sign-in page at "/index.html"."""
+    return send_from_directory(os.path.join(app.static_folder, "landing"), "index.html")
+
+
+_contact_hits, _contact_lock = {}, threading.Lock()
+CONTACT_LIMIT, CONTACT_WINDOW = 5, 600   # 5 messages per 10 minutes per address
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@app.post("/api/contact")
+def contact():
+    """Public: the landing page's contact form. Stores one row in CLIENT_INFO."""
+    addr, now = request.remote_addr or "?", time.time()
+    with _contact_lock:
+        recent = [t for t in _contact_hits.get(addr, []) if now - t < CONTACT_WINDOW]
+        _contact_hits[addr] = recent
+        if len(recent) >= CONTACT_LIMIT:
+            return jsonify(error="Too many messages. Please try again later."), 429
+    data = request.get_json(silent=True) or {}
+    f = {k: (data.get(k) if isinstance(data.get(k), str) else "").strip() for k in ("name", "email", "topic", "message")}
+    if not f["name"] or len(f["name"]) > 80:
+        abort(400, "Please enter your name (up to 80 characters).")
+    if not EMAIL_RE.match(f["email"]) or len(f["email"]) > 120:
+        abort(400, "Please enter a valid email address.")
+    if not f["topic"] or len(f["topic"]) > 120:
+        abort(400, "Please choose what the message is about.")
+    if not 10 <= len(f["message"]) <= 2000:
+        abort(400, "The message must be between 10 and 2000 characters.")
+    with db.connect() as c:
+        cid = c.execute("INSERT INTO CLIENT_INFO(name, email, topic, message) VALUES (?,?,?,?)",
+                        (f["name"], f["email"], f["topic"], f["message"])).lastrowid
+    with _contact_lock:
+        _contact_hits.setdefault(addr, []).append(now)   # only saved messages count towards the limit
+    return jsonify(ok=True, client_id=cid), 201
+
+
+@app.get("/api/client-info")
+def client_info():
+    """Teachers only: every stored contact message, newest first."""
+    require_instructor()
+    return jsonify(svc.rows("SELECT client_id, name, email, topic, message, submitted_at FROM CLIENT_INFO ORDER BY client_id DESC"))
+
+
+@app.get("/api/login/students")
+def login_students():
+    """Names only, so the sign-in form can offer them before anyone is signed in."""
+    return jsonify(svc.rows("SELECT user_id, name FROM users WHERE role='student' ORDER BY name"))
+
+
+@app.post("/api/login")
+def login():
+    addr = request.remote_addr or "?"
+    if auth.too_many_failures(addr):
+        return jsonify(error="Too many wrong passwords. Wait a minute and try again."), 429
+    data = request.get_json(silent=True) or {}
+    who = data.get("role")
+    if not auth.check_password(who, data.get("password")):
+        auth.record_failure(addr)
+        return jsonify(error="Wrong password"), 401
+    uid, name = None, "Teacher"
+    if who == "student":
+        row = svc.one("SELECT user_id, name FROM users WHERE user_id=? AND role='student'", (data.get("user_id"),))
+        if not row:
+            return jsonify(error="Choose a student account"), 400
+        uid, name = row["user_id"], row["name"]
+    token = auth.create_session(who, uid, name)
+    return jsonify(token=token, role=who, user_id=uid, name=name)
+
+
+@app.get("/api/me")
+def me():
+    s = g.get("session")
+    return jsonify(role=s["role"], user_id=s["user_id"], name=s["name"]) if s else (jsonify(error="Please sign in"), 401)
+
+
+@app.post("/api/logout")
+def logout():
+    if g.get("session"):
+        auth.end_session(g.session["token"])
+    return jsonify(ok=True)
 
 
 @app.get("/api/health")
@@ -70,7 +188,7 @@ def samples():
 def assignment_submissions(aid):
     subs = svc.list_submissions(assignment_id=aid)
     if role() != "instructor":
-        uid = request.headers.get("X-User-Id", type=int)
+        uid = current_user_id()
         subs = [s for s in subs if s["user_id"] == uid]
     return jsonify(subs)
 
@@ -85,7 +203,7 @@ def submit(aid):
         abort(400, "Source code is empty")
     if len(code) > 50_000:
         abort(400, "Source code too large (50 KB limit)")
-    uid = data.get("user_id")
+    uid = current_user_id() if role() != "instructor" else data.get("user_id")
     if not uid:
         abort(400, "user_id required")
     sid = svc.add_submission(aid, int(uid), code, origin=data.get("origin", "upload"))
@@ -97,7 +215,7 @@ def submission(sid):
     s = svc.submission_detail(sid)
     if not s:
         abort(404, "Unknown submission")
-    if role() != "instructor" and s["user_id"] != request.headers.get("X-User-Id", type=int):
+    if role() != "instructor" and s["user_id"] != current_user_id():
         abort(403, "You can only view your own submissions")
     return jsonify(s)
 
@@ -218,7 +336,8 @@ def demo_reset():
     return jsonify(ok=True)
 
 
-def create_app(seed_if_empty=True):
+def create_app(seed_if_empty=True, require_login=True):
+    app.config["REQUIRE_LOGIN"] = require_login
     db.init_db()
     if seed_if_empty and not svc.one("SELECT 1 x FROM assignments"):
         svc.seed(reset=False)

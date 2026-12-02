@@ -41,9 +41,22 @@ CREATE TABLE IF NOT EXISTS executions (
     test_id INTEGER NOT NULL REFERENCES test_cases(test_id) ON DELETE CASCADE,
     status TEXT NOT NULL,
     execution_time REAL,
-    actual_output TEXT
+    actual_output TEXT,
+    note TEXT
+);
+CREATE TABLE IF NOT EXISTS CLIENT_INFO (
+    client_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    message TEXT NOT NULL,
+    submitted_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 """
+
+# Everything the demo seed creates. CLIENT_INFO is deliberately not listed: contact-form messages
+# are real data and must survive "reset demo data".
+DEMO_TABLES = ("executions", "submissions", "test_cases", "assignments", "users")
 
 
 def connect():
@@ -56,9 +69,17 @@ def connect():
 def init_db():
     with connect() as c:
         c.executescript(SCHEMA)
+        # databases created before the "note" column existed (why a run crashed or timed out)
+        if "note" not in [r["name"] for r in c.execute("PRAGMA table_info(executions)")]:
+            c.execute("ALTER TABLE executions ADD COLUMN note TEXT")
 
 
 def reset_db():
-    if os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
+    """Clear the demo data (users, assignments, submissions...) but keep CLIENT_INFO."""
+    init_db()
+    with connect() as c:
+        for t in DEMO_TABLES:
+            c.execute("DROP TABLE IF EXISTS " + t)
+        # drop the sequence counters too, so ids restart at 1 like a fresh file
+        c.execute("DELETE FROM sqlite_sequence WHERE name IN (%s)" % ",".join("?" * len(DEMO_TABLES)), DEMO_TABLES)
     init_db()

@@ -6,14 +6,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const pct = (x) => (x * 100).toFixed(0) + "%";
 const f2 = (x) => Number(x).toFixed(2);
 const STATUS = {
-  PASS: ["Pass", "#17803f"], WRONG_ANSWER: ["Wrong answer", "#b36b00"], COMPILATION_ERROR: ["Compile error", "#c42b3c"],
-  RUNTIME_ERROR: ["Runtime error", "#6b46c1"], TIMEOUT: ["Timeout", "#0a7f94"],
+  PASS: ["Pass", "#34d399"], WRONG_ANSWER: ["Wrong answer", "#fbbf24"], COMPILATION_ERROR: ["Compile error", "#f87171"],
+  RUNTIME_ERROR: ["Runtime error", "#a78bfa"], TIMEOUT: ["Timeout", "#22d3ee"],
 };
-const PALETTE = ["#1f56d6", "#0a7f94", "#c2610c", "#c2255c", "#3f7d1f", "#6b46c1", "#8a6d00", "#475569", "#b42318", "#0b5f3e"];
+const PALETTE = ["#60a5fa", "#22d3ee", "#fb923c", "#f472b6", "#a3e635", "#a78bfa", "#facc15", "#94a3b8", "#f87171", "#34d399"];
 const SIM_LABELS = { raw: "Raw text (Levenshtein)", normalized: "Normalized text", cosine: "Token cosine", ngram: "Token n-gram Jaccard", length: "Length ratio", lcs: "LCS (tokens)" };
 
 const state = {
-  role: "instructor", userId: null, users: [], assignments: [], aid: null, view: "overview", health: {},
+  role: "instructor", userId: null, name: "", token: null, users: [], assignments: [], aid: null, view: "overview", health: {},
   params: { threshold: 0.75, candidate: 0.5, n: 3, weights: { raw: 0.10, cosine: 0.25, ngram: 0.55, length: 0.10, lcs: 0 } },
   analysis: null, showAllPairs: false, lab: "transform", lastSubmit: null,
 };
@@ -28,9 +28,9 @@ function badge(status) { const s = STATUS[status]; return `<span class="badge ${
 function pills(execs) { return `<span class="pills" title="One square per test">${(execs || []).map((e) => `<i class="${esc(e.status)}" title="Test ${e.test_id}: ${esc(e.status)}"></i>`).join("")}</span>`; }
 function bar(v, cls = "") { return `<div class="bar ${cls}" role="img" aria-label="${pct(v)}"><i style="width:${Math.max(0, Math.min(1, v)) * 100}%"></i></div>`; }
 function code(src) { return `<pre class="code">${String(src).split("\n").map((l, i) => `<span class="ln" data-n="${i + 1}">${esc(l) || " "}</span>`).join("")}</pre>`; }
-function heatColor(v) { // warm off-white -> blue
+function heatColor(v) { // dark slate -> blue
   const t = Math.max(0, Math.min(1, v));
-  const a = [240, 234, 220], b = [31, 86, 214];
+  const a = [16, 22, 31], b = [37, 99, 235];
   return `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",")})`;
 }
 let toastTimer;
@@ -41,12 +41,13 @@ function toast(msg, err = false) {
 let renderSeq = 0, analysisSeq = 0;
 async function api(path, opts = {}) {
   const tok = renderSeq;
-  const headers = { "X-Role": state.role, "X-User-Id": state.userId ?? "" };
+  const headers = state.token ? { Authorization: "Bearer " + state.token } : {};
   if (opts.body) headers["Content-Type"] = "application/json";
   let res;
   try { res = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined }); }
   catch (e) { toast("Cannot reach the CodeLens server. Is it running?", true); throw e; }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && state.token) { signedOut("Your session ended. Please sign in again."); const e = new Error("stale"); e.stale = true; throw e; }
   if (tok !== renderSeq) { const e = new Error("stale"); e.stale = true; throw e; } // user navigated away meanwhile
   if (!res.ok) { toast(data.error || "Request failed", true); throw new Error(data.error || res.statusText); }
   return data;
@@ -79,8 +80,7 @@ async function loadBase() {
   if (!state.aid || !curAssignment()) state.aid = state.assignments[0]?.assignment_id;
   $("#assignment").innerHTML = state.assignments.map((a) => `<option value="${a.assignment_id}" ${a.assignment_id === state.aid ? "selected" : ""}>${esc(a.title)}</option>`).join("");
   const students = state.users.filter((u) => u.role === "student");
-  if (!state.userId || !students.find((u) => u.user_id === state.userId)) state.userId = students[0]?.user_id;
-  $("#user").innerHTML = students.map((u) => `<option value="${u.user_id}" ${u.user_id === state.userId ? "selected" : ""}>${esc(u.name)}</option>`).join("");
+  if (state.role === "instructor" && !state.userId) state.userId = students[0]?.user_id;
   const h = $("#health");
   h.className = "chip " + (state.health.gcc ? "ok" : "bad");
   h.textContent = state.health.gcc ? "GCC ready" : "GCC not found";
@@ -134,10 +134,21 @@ async function submissions(el) {
   $("#refresh").onclick = render;
   el.querySelectorAll("tr.click").forEach((tr) => (tr.onclick = () => showSubmission(+tr.dataset.id)));
 }
+function failureSummary(r) {
+  const bad = r.executions.filter((e) => e.status !== "PASS");
+  if (!bad.length) return "";
+  const names = { WRONG_ANSWER: "wrong output", COMPILATION_ERROR: "compile error", RUNTIME_ERROR: "runtime error", TIMEOUT: "timeout" };
+  const counts = {}; bad.forEach((e) => (counts[e.status] = (counts[e.status] || 0) + 1));
+  const parts = Object.entries(counts).map(([k, n]) => `${n} ${names[k] || k}`).join(", ");
+  const hint = r.compile_status !== "OK" ? "Fix the compiler errors below, then submit again."
+    : bad.length === r.executions.length && counts.WRONG_ANSWER === bad.length ? `Every test gave different output. Check that this program solves the selected assignment, <b>${esc(r.assignment || "")}</b>, and reads its input the way the task describes.`
+    : "The reason is written under each failed test.";
+  return `<div class="note" style="margin-top:12px"><b>${bad.length} of ${r.executions.length} tests did not pass</b> (${parts}). ${hint}</div>`;
+}
 function execTable(execs) {
-  return `<table><thead><tr><th>Test</th><th>Input</th><th>Expected</th><th>Actual</th><th>Status</th><th class="num">Time</th></tr></thead><tbody>
+  return `<table><thead><tr><th>Test</th><th>Input</th><th>Expected</th><th>Actual</th><th>Status and reason</th><th class="num">Time</th></tr></thead><tbody>
   ${execs.map((e) => `<tr><td>${e.test_id}</td><td><pre class="plain" style="max-height:70px">${esc(e.input_data)}</pre></td><td><pre class="plain" style="max-height:70px">${esc(e.expected_output)}</pre></td>
-  <td><pre class="plain" style="max-height:70px">${esc(e.actual_output) || "<span class='muted'>(no output)</span>"}</pre></td><td>${badge(e.status)}</td><td class="num">${e.execution_time != null ? e.execution_time.toFixed(2) + " s" : "-"}</td></tr>`).join("")}</tbody></table>`;
+  <td><pre class="plain" style="max-height:70px">${esc(e.actual_output) || "<span class='muted'>(no output)</span>"}</pre></td><td>${badge(e.status)}${e.status === "PASS" ? "" : `<div class="why">${esc(e.reason || "No reason recorded.")}</div>`}</td><td class="num">${e.execution_time != null ? e.execution_time.toFixed(2) + " s" : "-"}</td></tr>`).join("")}</tbody></table>`;
 }
 async function showSubmission(id) {
   openModal(loading());
@@ -146,7 +157,7 @@ async function showSubmission(id) {
     <div class="row">${badge(s.overall_status)}<span class="muted">Score ${(s.score ?? 0).toFixed(0)}% &middot; ${esc(s.assignment)}</span></div>
     <div class="split mt"><div><h3>Source code</h3>${code(s.source_code)}</div>
     <div><h3>Compiler output</h3>${s.compile_status === "OK" ? `<pre class="plain">${esc(s.compile_log) || "Compiled successfully."}</pre>` : `<pre class="plain err">${esc(s.compile_log) || s.compile_status}</pre>`}
-    <h3 class="mt">Test results</h3><div style="overflow:auto">${execTable(s.executions)}</div></div></div>`);
+    ${failureSummary(s)}<h3 class="mt">Test results</h3><div style="overflow:auto">${execTable(s.executions)}</div></div></div>`);
 }
 
 /* ---------------------------------------------------------------- submit */
@@ -182,7 +193,7 @@ function showResult(r) {
   $("#result").innerHTML = `<h2>Result &middot; submission #${r.submission_id}</h2>
     <div class="row">${badge(r.overall_status)}<b>${(r.score ?? 0).toFixed(0)}%</b><span class="muted">${r.executions.filter((e) => e.status === "PASS").length} of ${r.executions.length} tests passed</span>${pills(r.executions)}</div>
     <h3 class="mt">Compiler</h3>${r.compile_status === "OK" ? `<pre class="plain">${esc(r.compile_log) || "Compiled successfully."}</pre>` : `<pre class="plain err">${esc(r.compile_log)}</pre>`}
-    <h3 class="mt">Tests</h3><div style="overflow:auto">${execTable(r.executions)}</div>`;
+    ${failureSummary(r)}<h3 class="mt">Tests</h3><div style="overflow:auto">${execTable(r.executions)}</div>`;
 }
 
 /* ---------------------------------------------------------------- similarity */
@@ -227,7 +238,7 @@ async function runAnalysis(force) {
          ["pairs (N(N-1)/2)", st.total_pairs], ["filtered out", `${st.filtered_pairs} (${pct(st.reduction)})`], ["mean / std dev", `${f2(st.mean)} / ${f2(st.std_dev)}`], ["z &gt; 2 flags", st.unusual]]
         .map(([l, v]) => `<div class="card stat"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
     <div class="grid g2 mt">
-      <section class="card"><h2>Similarity matrix</h2><p class="muted" style="margin-top:0">Darker = more similar. Click a cell to compare the pair.</p><div class="heat"><canvas id="heat"></canvas></div></section>
+      <section class="card"><h2>Similarity matrix</h2><p class="muted" style="margin-top:0">Brighter blue = more similar. Click a cell to compare the pair.</p><div class="heat"><canvas id="heat"></canvas></div></section>
       <section class="card graph"><h2>Similarity graph <small class="muted">edge when S &ge; ${f2(a.params.threshold)}</small></h2><div id="graph"></div></section>
     </div>
     <section class="card mt"><h2>Connected components <small class="muted">found with hand-written BFS / DFS</small></h2><div class="grid g2" id="comps"></div></section>
@@ -252,16 +263,16 @@ function drawHeat(a, ids) {
   cv.width = size * dpr; cv.height = size * dpr; cv.style.width = size + "px"; cv.style.height = size + "px"; ctx.scale(dpr, dpr);
   ctx.font = "11px ui-monospace, Consolas, monospace"; ctx.textBaseline = "middle";
   a.submissions.forEach((s, i) => {
-    ctx.fillStyle = "#586073"; ctx.textAlign = "right"; ctx.fillText(s.label.replace(/ v1$/, ""), lab - 6, lab + i * cell + cell / 2);
+    ctx.fillStyle = "#97a1b2"; ctx.textAlign = "right"; ctx.fillText(s.label.replace(/ v1$/, ""), lab - 6, lab + i * cell + cell / 2);
   });
   // column headers (rotated)
-  a.submissions.forEach((s, i) => { ctx.save(); ctx.translate(lab + i * cell + cell / 2, lab - 8); ctx.rotate(-Math.PI / 4); ctx.fillStyle = "#586073"; ctx.textAlign = "left"; ctx.fillText(s.label.replace(/ v1$/, ""), 0, 0); ctx.restore(); });
+  a.submissions.forEach((s, i) => { ctx.save(); ctx.translate(lab + i * cell + cell / 2, lab - 8); ctx.rotate(-Math.PI / 4); ctx.fillStyle = "#97a1b2"; ctx.textAlign = "left"; ctx.fillText(s.label.replace(/ v1$/, ""), 0, 0); ctx.restore(); });
   ctx.textAlign = "center";
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     const v = a.matrix[i][j], x = lab + j * cell, y = lab + i * cell;
     ctx.fillStyle = heatColor(v); ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
-    if (i !== j && v >= a.params.threshold) { ctx.strokeStyle = "#14171f"; ctx.lineWidth = 2; ctx.strokeRect(x + 2, y + 2, cell - 4, cell - 4); }
-    ctx.fillStyle = v > 0.5 ? "#ffffff" : "#2a3142"; if (cell >= 30) ctx.fillText(v.toFixed(2).replace(/^0/, ""), x + cell / 2, y + cell / 2);
+    if (i !== j && v >= a.params.threshold) { ctx.strokeStyle = "#e6e9ef"; ctx.lineWidth = 2; ctx.strokeRect(x + 2, y + 2, cell - 4, cell - 4); }
+    ctx.fillStyle = v > 0.5 ? "#ffffff" : "#97a1b2"; if (cell >= 30) ctx.fillText(v.toFixed(2).replace(/^0/, ""), x + cell / 2, y + cell / 2);
   }
   const hit = (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left - lab, y = e.clientY - r.top - lab; const j = Math.floor(x / cell), i = Math.floor(y / cell); return i >= 0 && j >= 0 && i < n && j < n ? [i, j] : null; };
   cv.onmousemove = (e) => { const h = hit(e); cv.style.cursor = h && h[0] !== h[1] ? "pointer" : "default"; tip(e, h ? `<b>${esc(a.submissions[h[0]].label)}</b> &harr; <b>${esc(a.submissions[h[1]].label)}</b><br>similarity ${a.matrix[h[0]][h[1]].toFixed(3)}` : null); };
@@ -277,8 +288,8 @@ function drawGraph(a) {
   const lab = Object.fromEntries(a.submissions.map((s) => [s.id, s]));
   const edges = a.edges.map((e) => `<g class="edge" data-a="${e.a}" data-b="${e.b}"><line x1="${pos[e.a][0]}" y1="${pos[e.a][1]}" x2="${pos[e.b][0]}" y2="${pos[e.b][1]}" stroke="${PALETTE[compOf[e.a] % PALETTE.length]}" stroke-opacity=".55" stroke-width="${1 + (e.w - a.params.threshold) * 14}"/><line x1="${pos[e.a][0]}" y1="${pos[e.a][1]}" x2="${pos[e.b][0]}" y2="${pos[e.b][1]}" stroke="transparent" stroke-width="12"><title>${esc(lab[e.a].label)} - ${esc(lab[e.b].label)}: ${e.w.toFixed(2)}</title></line></g>`).join("");
   const nodes = order.map((id) => { const [x, y] = pos[id], c = PALETTE[compOf[id] % PALETTE.length], st = STATUS[lab[id].status]?.[1] || "#8a93a3";
-    return `<g class="node" data-id="${id}" transform="translate(${x},${y})"><circle r="17" fill="${c}" fill-opacity=".9"/><circle r="21" fill="none" stroke="${st}" stroke-width="3"/><text y="38" text-anchor="middle" font-size="11" fill="#2a3142">${esc(lab[id].label.replace(/ v1$/, ""))}</text><title>${esc(lab[id].label)} - ${esc(STATUS[lab[id].status]?.[0] || "")}</title></g>`; }).join("");
-  $("#graph").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Similarity graph">${edges}${nodes}</svg><div class="legend"><span style="--c:#1f56d6">Fill = component</span><span style="--c:#17803f">Ring = test outcome</span></div>`;
+    return `<g class="node" data-id="${id}" transform="translate(${x},${y})"><circle r="17" fill="${c}" fill-opacity=".9"/><circle r="21" fill="none" stroke="${st}" stroke-width="3"/><text y="38" text-anchor="middle" font-size="11" fill="#c3cad6">${esc(lab[id].label.replace(/ v1$/, ""))}</text><title>${esc(lab[id].label)} - ${esc(STATUS[lab[id].status]?.[0] || "")}</title></g>`; }).join("");
+  $("#graph").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Similarity graph">${edges}${nodes}</svg><div class="legend"><span style="--c:#60a5fa">Fill = component</span><span style="--c:#34d399">Ring = test outcome</span></div>`;
   $("#graph").querySelectorAll(".node").forEach((g) => (g.onclick = () => showSubmission(+g.dataset.id)));
   $("#graph").querySelectorAll(".edge").forEach((g) => (g.onclick = () => { const p = a.pairs.find((p) => p.a === +g.dataset.a && p.b === +g.dataset.b); showPair(+g.dataset.a, +g.dataset.b, p ? p.z : null); }));
 }
@@ -294,7 +305,7 @@ async function lab(el) {
   await ({ transform: labTransform, plant: labPlant, compare: labCompare, pipeline: labPipeline }[state.lab])(body, subs);
 }
 const subOptions = (subs, sel) => subs.map((s) => `<option value="${s.submission_id}" ${s.submission_id === sel ? "selected" : ""}>#${s.submission_id} ${esc(s.student)} v${s.version} (${esc(STATUS[s.overall_status]?.[0] || "")})</option>`).join("");
-function cellStyle(v) { const c = heatColor(v); return `background:${c};color:${v > 0.5 ? "#ffffff" : "#2a3142"}`; }
+function cellStyle(v) { const c = heatColor(v); return `background:${c};color:${v > 0.5 ? "#ffffff" : "#97a1b2"}`; }
 
 async function labTransform(body, subs) {
   const q = (sel) => body.querySelector(sel);
@@ -371,7 +382,7 @@ async function labPipeline(body, subs) {
 }
 
 /* ---------------------------------------------------------------- shared chart helpers */
-const INK = "#14171f", MUTED = "#586073", GRID = "#ddd5c3", BLUE = "#1f56d6", RED = "#c42b3c";
+const INK = "#e6e9ef", MUTED = "#97a1b2", GRID = "#1c2430", BLUE = "#60a5fa", RED = "#f87171";
 function chartSvg({ W = 520, H = 290, L = 48, B = 38, T = 14, R = 14, series, xmin = 0, xmax = 1, ymin = 0, ymax = 1, xlab = "", ylab = "", vline = null, yfmt = (v) => v.toFixed(1), xfmt = (v) => v.toFixed(1) }) {
   const X = (v) => L + ((v - xmin) / (xmax - xmin || 1)) * (W - L - R), Y = (v) => H - B - ((v - ymin) / (ymax - ymin || 1)) * (H - B - T);
   const ticks = [0, 0.25, 0.5, 0.75, 1];
@@ -411,7 +422,7 @@ async function statistics(el) {
     <div class="grid g4">${[["pairs", P.length], ["mean", f2(m)], ["std deviation", f2(sd)], ["median", f2(quantile(comp, 0.5))], ["upper quartile", f2(quantile(comp, 0.75))], ["highest score", f2(Math.max(0, ...comp))], ["pairs above z = 2", flagged.length], [`S &ge; ${f2(a.params.threshold)}`, P.filter((p) => p.above).length]]
       .map(([l, v]) => `<div class="card stat"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
     <div class="grid g2 mt"><section class="card"><h2>Composite score distribution</h2>${histSvg(comp, 0, 1, 20, { marker: a.params.threshold, xlab: "composite similarity S" })}<p class="muted mt2" style="margin-bottom:0">Dashed line = graph threshold T.</p></section>
-    <section class="card"><h2>z-score distribution</h2>${histSvg(zs, -3, 3, 24, { marker: 2, color: "#475569", xlab: "z-score" })}<p class="muted mt2" style="margin-bottom:0">Dashed line = z = 2. Pairs right of it are marked <i>Unusually High Similarity</i> for review, never plagiarism.</p></section></div>
+    <section class="card"><h2>z-score distribution</h2>${histSvg(zs, -3, 3, 24, { marker: 2, color: "#94a3b8", xlab: "z-score" })}<p class="muted mt2" style="margin-bottom:0">Dashed line = z = 2. Pairs right of it are marked <i>Unusually High Similarity</i> for review, never plagiarism.</p></section></div>
     <div class="grid g2 mt"><section class="card"><h2>Pairs furthest above the average</h2><table><thead><tr><th>Pair</th><th class="num">S</th><th class="num">z</th><th></th></tr></thead><tbody>
       ${top.map((p) => `<tr class="click" data-a="${p.a}" data-b="${p.b}" data-z="${p.z}"><td><b>${esc(label(p.a))}</b> &harr; <b>${esc(label(p.b))}</b></td><td class="num">${f2(p.composite)}</td><td class="num">${p.z.toFixed(2)}</td><td>${p.unusual ? '<span class="badge warn">Unusually high</span>' : '<span class="badge mute">Within range</span>'}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">No pairs.</td></tr>`}</tbody></table></section>
     <section class="card"><h2>Component measures across all pairs</h2><table><thead><tr><th>Measure</th><th class="num">Mean</th><th class="num">Std dev</th><th class="num">Max</th></tr></thead><tbody>
@@ -422,7 +433,7 @@ async function statistics(el) {
 }
 
 /* ---------------------------------------------------------------- SSCD evaluation */
-const SSCD_COL = { raw: "#8a6d00", normalized: "#c2610c", cosine: "#6b46c1", ngram: "#1f56d6", length: "#475569", lcs: "#0a7f94", composite: "#14171f" };
+const SSCD_COL = { raw: "#facc15", normalized: "#fb923c", cosine: "#a78bfa", ngram: "#60a5fa", length: "#94a3b8", lcs: "#22d3ee", composite: "#e6e9ef" };
 let sscdState = { t: 0.70, measure: "composite", kind: "all", all: false };
 function sscdAt(res, m, t) {
   const pos = res.pairs.filter((r) => r.kind === "clone").map((r) => r.scores[m]), neg = res.pairs.filter((r) => r.kind === "non-clone").map((r) => r.scores[m]);
@@ -492,7 +503,7 @@ async function scalability(el) {
       const es = slope(rows, "similarity_ms"), et = slope(rows, "total_ms"), big = rows[rows.length - 1];
       $("#out").innerHTML = `<div class="grid g4">${[["largest N", big.n], ["pairs compared", big.pairs.toLocaleString()], ["total time", big.total_ms + " ms"], ["similarity growth exponent", isNaN(es) ? "-" : es.toFixed(2)], ["total growth exponent", isNaN(et) ? "-" : et.toFixed(2)], ["theory (pairs ~ N&sup2;)", "2.00"]].map(([l, v]) => `<div class="card stat"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
         <div class="grid g2 mt"><section class="card"><h2>Total time vs number of pairs</h2>${lineChart(rows)}</section>
-        <section class="card" style="overflow:auto"><h2>Measured stages</h2><table><thead><tr><th class="num">N</th><th class="num">Pairs</th><th class="num">Theory</th><th class="num">Tokenize</th><th class="num">Similarity</th><th class="num">Graph</th><th class="num">Total</th></tr></thead><tbody>
+        <section class="card" style="overflow:auto"><h2>Measured stages</h2><table class="tight"><thead><tr><th class="num">N</th><th class="num">Pairs</th><th class="num">Theory</th><th class="num">Tokenize</th><th class="num">Similarity</th><th class="num">Graph</th><th class="num">Total</th></tr></thead><tbody>
         ${rows.map((r) => `<tr><td class="num">${r.n}</td><td class="num">${r.pairs}</td><td class="num">${r.theory_pairs}</td><td class="num">${r.tokenize_ms} ms</td><td class="num">${r.similarity_ms} ms</td><td class="num">${r.graph_ms} ms</td><td class="num"><b>${r.total_ms} ms</b></td></tr>`).join("")}</tbody></table>
         <p class="muted mt2" style="margin-bottom:0">Exponent = slope of ln(time) against ln(N). Pair comparison grows quadratically (exponent near 2); tokenizing grows only linearly, so it matters less as N grows.</p></section></div>`;
     } finally { busy(btn, false); }
@@ -509,28 +520,79 @@ function lineChart(rows) {
   const pts = rows.map((r) => [X(r.pairs), Y(r.total_ms)]);
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Runtime versus pair count" style="width:100%;height:auto">
-    ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(my * t)}" y2="${Y(my * t)}" stroke="#ddd5c3"/><text x="${L - 8}" y="${Y(my * t) + 4}" text-anchor="end" font-size="11" fill="#586073">${(my * t).toFixed(my < 10 ? 1 : 0)}</text>`).join("")}
-    ${ticks.map((t) => `<text x="${X(mx * t)}" y="${H - B + 18}" text-anchor="middle" font-size="11" fill="#586073">${Math.round(mx * t)}</text>`).join("")}
-    <text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="#2a3142">pairs N(N-1)/2</text><text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#2a3142">total time (ms)</text>
-    <polyline fill="none" stroke="#1f56d6" stroke-width="2.5" points="${pts.map((p) => p.join(",")).join(" ")}"/>
-    ${rows.map((r, i) => `<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="4.5" fill="#faf7f0" stroke="#1f56d6" stroke-width="2.2"><title>N=${r.n}: ${r.total_ms} ms for ${r.pairs} pairs</title></circle><text x="${pts[i][0]}" y="${pts[i][1] - 10}" text-anchor="middle" font-size="11" fill="#2a3142">N=${r.n}</text>`).join("")}</svg>`;
+    ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(my * t)}" y2="${Y(my * t)}" stroke="#1c2430"/><text x="${L - 8}" y="${Y(my * t) + 4}" text-anchor="end" font-size="11" fill="#97a1b2">${(my * t).toFixed(my < 10 ? 1 : 0)}</text>`).join("")}
+    ${ticks.map((t) => `<text x="${X(mx * t)}" y="${H - B + 18}" text-anchor="middle" font-size="11" fill="#97a1b2">${Math.round(mx * t)}</text>`).join("")}
+    <text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="#c3cad6">pairs N(N-1)/2</text><text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" font-size="12" fill="#c3cad6">total time (ms)</text>
+    <polyline fill="none" stroke="#60a5fa" stroke-width="2.5" points="${pts.map((p) => p.join(",")).join(" ")}"/>
+    ${rows.map((r, i) => `<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="4.5" fill="#0f141c" stroke="#60a5fa" stroke-width="2.2"><title>N=${r.n}: ${r.total_ms} ms for ${r.pairs} pairs</title></circle><text x="${pts[i][0]}" y="${pts[i][1] - 10}" text-anchor="middle" font-size="11" fill="#c3cad6">N=${r.n}</text>`).join("")}</svg>`;
 }
 
-/* ---------------------------------------------------------------- boot */
-function setRole(role) {
-  state.role = role; state.analysis = null;
-  document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.role === role));
-  $("#userWrap").hidden = role !== "student"; route();
+/* ---------------------------------------------------------------- sign-in and boot */
+const TOKEN_KEY = "codelens_token";
+function keepToken(t) { try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage blocked: stay signed in for this page only */ } }
+function savedToken() { try { return sessionStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
+
+let loginRole = "instructor";
+function setLoginRole(r) {
+  loginRole = r;
+  document.querySelectorAll("[data-login-role]").forEach((b) => b.classList.toggle("on", b.dataset.loginRole === r));
+  $("#loginStudentWrap").hidden = r !== "student";
+  $("#loginPassword").focus();
+}
+async function showLogin(msg) {
+  document.body.classList.add("locked");
+  $("#loginPassword").value = "";
+  const err = $("#loginError"); err.textContent = msg || ""; err.hidden = !msg;
+  try {
+    const list = await (await fetch("/api/login/students")).json();
+    $("#loginStudent").innerHTML = list.map((u) => `<option value="${u.user_id}">${esc(u.name)}</option>`).join("");
+  } catch (e) { err.textContent = "Cannot reach the CodeLens server. Is it running?"; err.hidden = false; }
+  $("#loginPassword").focus();
+}
+function signedOut(msg) {
+  state.token = null; state.analysis = null; state.userId = null; keepToken(null);
+  history.replaceState(null, "", location.pathname);
+  showLogin(msg);
+}
+async function enterApp(me) {
+  state.role = me.role; state.userId = me.user_id; state.name = me.name; state.analysis = null;
+  $("#whoami").innerHTML = `Signed in as <b>${esc(me.name)}</b> (${me.role === "instructor" ? "teacher" : "student"})`;
+  document.body.classList.remove("locked");
+  try { await loadBase(); } catch (e) { if (!e.stale) $("#view").innerHTML = `<div class="empty">The CodeLens server is not reachable. Start it with <code>python -m backend.app</code>.</div>`; return; }
+  route();
+}
+async function submitLogin(e) {
+  e.preventDefault();
+  const btn = $("#loginBtn"), err = $("#loginError"); busy(btn, true); err.hidden = true;
+  try {
+    const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: loginRole, password: $("#loginPassword").value, user_id: loginRole === "student" ? +$("#loginStudent").value : null }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { err.textContent = data.error || "Sign in failed"; err.hidden = false; $("#loginPassword").select(); return; }
+    state.token = data.token; keepToken(data.token);
+    await enterApp(data);
+  } catch (x) { err.textContent = "Cannot reach the CodeLens server. Is it running?"; err.hidden = false; }
+  finally { busy(btn, false); }
+}
+async function logout() {
+  try { await api("/api/logout", { method: "POST" }); } catch (e) { /* already signed out */ }
+  signedOut("");
 }
 async function boot() {
-  document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => setRole(b.dataset.role)));
+  document.querySelectorAll("[data-login-role]").forEach((b) => (b.onclick = () => setLoginRole(b.dataset.loginRole)));
+  $("#loginForm").onsubmit = submitLogin;
+  $("#logout").onclick = logout;
   $("#assignment").onchange = (e) => { state.aid = +e.target.value; state.analysis = null; render(); };
-  $("#user").onchange = (e) => { state.userId = +e.target.value; render(); };
   $("#modalClose").onclick = closeModal;
   $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
-  window.addEventListener("hashchange", route);
-  try { await loadBase(); } catch (e) { $("#view").innerHTML = `<div class="empty">The CodeLens server is not reachable. Start it with <code>python -m backend.app</code>.</div>`; return; }
-  route();
+  window.addEventListener("hashchange", () => { if (state.token) route(); });
+  const t = savedToken();
+  if (t) {
+    state.token = t;
+    try { const res = await fetch("/api/me", { headers: { Authorization: "Bearer " + t } }); if (res.ok) return enterApp(await res.json()); } catch (e) { /* fall through to sign-in */ }
+    state.token = null; keepToken(null);
+  }
+  showLogin("");
 }
 boot();
