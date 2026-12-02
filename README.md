@@ -102,7 +102,7 @@ CodeLens is a modular monolith. The web/backend layer and the analysis library a
 Instructor / Student (browser: HTML + CSS + JS)
         |  HTTP/JSON
         v
- Backend (Flask / FastAPI)  ──►  SQLite
+ Backend (Flask)  ──►  SQLite
         |                          ^
         +─► Execution engine (GCC + subprocess, timeouts, temp dirs)
         |
@@ -120,11 +120,11 @@ Instructor / Student (browser: HTML + CSS + JS)
 
 | Decision | Outcome |
 |---|---|
-| Backend framework | `[WAITING: Flask or FastAPI]` |
-| Database | `[WAITING: SQLite only or PostgreSQL too]` |
+| Backend framework | Flask |
+| Database | SQLite only (one file, `codelens.db`; set `CODELENS_DB` to use another path) |
 | Authentication model | `[WAITING: role field with login or mock role switch]` |
-| Execution timing | `[WAITING: synchronous or background queue]` |
-| Where analysis runs | `[WAITING: on demand in backend or stored batch job]` |
+| Execution timing | Synchronous: a submission is compiled and tested during its request; bulk imports run 4 at a time in a thread pool |
+| Where analysis runs | On demand in the backend; pairwise scores are cached in memory, so threshold and weight changes are instant |
 
 ---
 
@@ -133,11 +133,11 @@ Instructor / Student (browser: HTML + CSS + JS)
 | Layer | Choice |
 |---|---|
 | Language | Python |
-| Backend | `[WAITING: Flask / FastAPI]` |
+| Backend | Flask |
 | Database | SQLite |
 | Execution | GCC + `subprocess.run(..., timeout=...)` |
 | Frontend | Plain HTML, CSS, JavaScript |
-| Graph and plots | `[WAITING: networkx or hand-written]`, `matplotlib` (BFS and DFS are hand-implemented) |
+| Graph and plots | Hand-written graph (`analysis/graph/`: adjacency list, BFS and DFS, no networkx); `matplotlib` and `seaborn` for experiment plots |
 | Testing | `pytest` |
 | Version control | Git / GitHub with peer pull-request review |
 
@@ -166,8 +166,8 @@ codelens/
 
 | Dataset | Content | Role |
 |---|---|---|
-| **ITSP** (IIT Kanpur, ESEC/FSE 2017 artifacts) | `[WAITING: confirmed program count]` real student C programs from Labs 3-12, with problem statements, buggy and corrected versions, input files and expected outputs | Execution, assessment, preprocessing, buggy-vs-correct analysis |
-| **SSCD** (`dataset_c` portion) | `[WAITING: confirmed pair count]` known C clone pairs with line ranges and granularity | Validation of similarity algorithms |
+| **ITSP** (IIT Kanpur, ESEC/FSE 2017 artifacts) | 1,322 real student C programs (661 buggy and 661 corrected versions, 74 problems) from Labs 3-12, with problem statements, buggy and corrected versions, input files and expected outputs | Execution, assessment, preprocessing, buggy-vs-correct analysis |
+| **SSCD** (`dataset_c` portion) | 80 known C clone pairs with line ranges and granularity | Validation of similarity algorithms |
 
 **How ITSP maps to the database:**
 
