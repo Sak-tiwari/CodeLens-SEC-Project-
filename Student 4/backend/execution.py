@@ -20,6 +20,18 @@ MAX_INPUT = 100_000
 MAX_OUTPUT = 64 * 1024
 COMPILE_TIMEOUT = 20
 
+# Introductory programs (e.g. ITSP, written for 2017-era GCC) often use pre-C99
+# habits: calling a function without its #include, implicit `int`, `a < b < c`.
+# GCC 14+ and recent Clang (macOS "gcc") reject these as errors by default,
+# while the original course compiler only warned. Keep them as warnings so a
+# program is judged on its behaviour, like it was in the course.
+COMPILE_FLAGS = [
+    "-std=gnu11", "-O0", "-w",
+    "-Wno-error=implicit-function-declaration", "-Wno-error=implicit-int",
+    "-Wno-error=int-conversion", "-Wno-error=incompatible-pointer-types",
+    "-Wno-error=parentheses", "-Wno-error=return-type",
+]
+
 PASS, WRONG, COMPILE_ERR, RUNTIME_ERR, TIMEOUT = "PASS", "WRONG_ANSWER", "COMPILATION_ERROR", "RUNTIME_ERROR", "TIMEOUT"
 
 
@@ -53,7 +65,14 @@ def _limits(timeout):
 
 
 def normalize_output(text):
-    lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n")]
+    """Canonical form of program output for PASS / WRONG_ANSWER checks.
+
+    Whitespace is not significant, like most course judges: runs of spaces and
+    tabs inside a line count as one space, leading/trailing spaces and blank
+    lines at the end are ignored. Line breaks between values still matter.
+        "Sum =  5 \\r\\n\\n"  ->  "Sum = 5"
+    """
+    lines = [" ".join(ln.split()) for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     while lines and lines[-1] == "":
         lines.pop()
     return "\n".join(lines)
@@ -67,7 +86,7 @@ def compile_c(code, workdir):
     with open(src, "w", encoding="utf-8", newline="\n") as f:
         f.write(code)
     try:
-        p = subprocess.run([GCC, "-std=gnu11", "-O0", "-w", "-o", exe, src, "-lm"], capture_output=True, text=True, timeout=COMPILE_TIMEOUT, cwd=workdir)
+        p = subprocess.run([GCC, *COMPILE_FLAGS, "-o", exe, src, "-lm"], capture_output=True, text=True, timeout=COMPILE_TIMEOUT, cwd=workdir)
     except subprocess.TimeoutExpired:
         return False, None, "Compilation timed out."
     log = (p.stderr or "").replace(workdir + os.sep, "").replace(workdir, "")[:4000]
@@ -127,8 +146,16 @@ def evaluate(code, tests, timeout=2.0):
             execs = [{"test_id": t["test_id"], "status": COMPILE_ERR, "execution_time": 0.0, "actual_output": "", "note": ""} for t in tests]
             return {"compile_status": COMPILE_ERR, "compile_log": log, "executions": execs, "passed": 0, "total": len(tests), "score": 0.0, "overall_status": COMPILE_ERR}
         execs, passed = [], 0
+        timeout_confirmed = False
         for t in tests:
             status, actual, elapsed, note = run_one(exe, workdir, t["input_data"], timeout)
+            if status == TIMEOUT and not timeout_confirmed:
+                # A busy machine (or macOS scanning a freshly built binary) can delay a
+                # normally fast run past the limit, so the first timeout is re-run once.
+                # Once a timeout repeats, the program really loops: later timeouts count
+                # immediately, so an infinite loop costs one extra run, not one per test.
+                status, actual, elapsed, note = run_one(exe, workdir, t["input_data"], timeout)
+                timeout_confirmed = status == TIMEOUT
             if status is None:
                 status = PASS if normalize_output(actual) == normalize_output(t["expected_output"]) else WRONG
             passed += status == PASS
