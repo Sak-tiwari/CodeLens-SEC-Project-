@@ -83,19 +83,25 @@ python -m pytest tests/test_student1_code_processing.py tests/test_itsp_import.p
 
 | | PASS | WRONG_ANSWER | RUNTIME_ERROR | TIMEOUT | COMPILATION_ERROR |
 |---|---:|---:|---:|---:|---:|
-| 661 buggy versions | 3 | 581 | 64 | 12 | 1 |
-| 661 correct versions | 589 | 46 | 22 | 3 | 1 |
+| 661 buggy versions | 6 | 581 | 64 | 9 | 1 |
+| 661 correct versions | 596 | 41 | 22 | 1 | 1 |
 
-- **89.5 %** of programs (1,165 / 1,301 comparable) get the same pass count as
-  the grade recorded in the dataset.
-- Before the compiler-flag fix in `backend/execution.py`, 61 programs failed to
-  compile, because GCC 14+ and Clang reject pre-C99 code that the 2017 course
-  compiler accepted. After the fix only 2 do.
-- Of the remaining failing test runs of "correct" programs, 34 differ from the
-  expected output **only in whitespace** (our checker ignores trailing spaces
-  and blank lines, not spaces inside a line). The others are real differences,
-  mostly undefined behaviour (e.g. uninitialised variables) that happened to
-  work on the original machines.
+- **89.6 %** of programs (1,166 / 1,301 comparable) get the same pass count as
+  the grade recorded in the dataset; **90.2 %** of the "correct" versions pass.
+- Three runner fixes were needed to get here (`backend/execution.py`):
+  1. **Pre-C99 code.** GCC 14+ and Clang reject code the 2017 course compiler
+     accepted (missing `#include`, implicit `int`, `a < b < c`). Before the
+     fix 61 programs failed to compile; now 2 do.
+  2. **Whitespace.** Spaces inside a line are no longer significant; 34 test
+     runs of "correct" programs failed only because of spacing.
+  3. **False timeouts.** On a busy machine (or while macOS scans a freshly
+     built binary, about 0.4 s) a normally fast run can pass the 2 s limit.
+     A timed-out test is now run once more and only a second timeout counts.
+     In one import this turned 25 wrong TIMEOUTs back into normal results;
+     all 10 remaining timeouts loop on every run.
+- The remaining differences from the dataset are mostly undefined behaviour
+  (e.g. uninitialised variables or out-of-bounds reads) that happened to work
+  on the original machines.
 - The largest problem (#2825, 44 programs, 946 pairs) takes about 16 s the
   first time its similarity view opens; results are cached afterwards.
 
