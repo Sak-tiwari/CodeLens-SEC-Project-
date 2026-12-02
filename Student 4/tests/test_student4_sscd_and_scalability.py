@@ -75,7 +75,7 @@ class TestSscdApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from backend.app import create_app
-        cls.client = create_app().test_client()
+        cls.client = create_app(require_login=False).test_client()
 
     def test_evaluation_endpoint(self):
         d = self.client.get("/api/sscd/evaluation").get_json()

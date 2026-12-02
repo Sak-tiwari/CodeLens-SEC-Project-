@@ -13,7 +13,7 @@ const PALETTE = ["#1f56d6", "#0a7f94", "#c2610c", "#c2255c", "#3f7d1f", "#6b46c1
 const SIM_LABELS = { raw: "Raw text (Levenshtein)", normalized: "Normalized text", cosine: "Token cosine", ngram: "Token n-gram Jaccard", length: "Length ratio", lcs: "LCS (tokens)" };
 
 const state = {
-  role: "instructor", userId: null, users: [], assignments: [], aid: null, view: "overview", health: {},
+  role: "instructor", userId: null, name: "", token: null, users: [], assignments: [], aid: null, view: "overview", health: {},
   params: { threshold: 0.75, candidate: 0.5, n: 3, weights: { raw: 0.10, cosine: 0.25, ngram: 0.55, length: 0.10, lcs: 0 } },
   analysis: null, showAllPairs: false, lab: "transform", lastSubmit: null,
 };
@@ -41,12 +41,13 @@ function toast(msg, err = false) {
 let renderSeq = 0, analysisSeq = 0;
 async function api(path, opts = {}) {
   const tok = renderSeq;
-  const headers = { "X-Role": state.role, "X-User-Id": state.userId ?? "" };
+  const headers = state.token ? { Authorization: "Bearer " + state.token } : {};
   if (opts.body) headers["Content-Type"] = "application/json";
   let res;
   try { res = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined }); }
   catch (e) { toast("Cannot reach the CodeLens server. Is it running?", true); throw e; }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && state.token) { signedOut("Your session ended. Please sign in again."); const e = new Error("stale"); e.stale = true; throw e; }
   if (tok !== renderSeq) { const e = new Error("stale"); e.stale = true; throw e; } // user navigated away meanwhile
   if (!res.ok) { toast(data.error || "Request failed", true); throw new Error(data.error || res.statusText); }
   return data;
@@ -79,8 +80,7 @@ async function loadBase() {
   if (!state.aid || !curAssignment()) state.aid = state.assignments[0]?.assignment_id;
   $("#assignment").innerHTML = state.assignments.map((a) => `<option value="${a.assignment_id}" ${a.assignment_id === state.aid ? "selected" : ""}>${esc(a.title)}</option>`).join("");
   const students = state.users.filter((u) => u.role === "student");
-  if (!state.userId || !students.find((u) => u.user_id === state.userId)) state.userId = students[0]?.user_id;
-  $("#user").innerHTML = students.map((u) => `<option value="${u.user_id}" ${u.user_id === state.userId ? "selected" : ""}>${esc(u.name)}</option>`).join("");
+  if (state.role === "instructor" && !state.userId) state.userId = students[0]?.user_id;
   const h = $("#health");
   h.className = "chip " + (state.health.gcc ? "ok" : "bad");
   h.textContent = state.health.gcc ? "GCC ready" : "GCC not found";
@@ -516,21 +516,72 @@ function lineChart(rows) {
     ${rows.map((r, i) => `<circle cx="${pts[i][0]}" cy="${pts[i][1]}" r="4.5" fill="#faf7f0" stroke="#1f56d6" stroke-width="2.2"><title>N=${r.n}: ${r.total_ms} ms for ${r.pairs} pairs</title></circle><text x="${pts[i][0]}" y="${pts[i][1] - 10}" text-anchor="middle" font-size="11" fill="#2a3142">N=${r.n}</text>`).join("")}</svg>`;
 }
 
-/* ---------------------------------------------------------------- boot */
-function setRole(role) {
-  state.role = role; state.analysis = null;
-  document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.role === role));
-  $("#userWrap").hidden = role !== "student"; route();
+/* ---------------------------------------------------------------- sign-in and boot */
+const TOKEN_KEY = "codelens_token";
+function keepToken(t) { try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage blocked: stay signed in for this page only */ } }
+function savedToken() { try { return sessionStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
+
+let loginRole = "instructor";
+function setLoginRole(r) {
+  loginRole = r;
+  document.querySelectorAll("[data-login-role]").forEach((b) => b.classList.toggle("on", b.dataset.loginRole === r));
+  $("#loginStudentWrap").hidden = r !== "student";
+  $("#loginPassword").focus();
+}
+async function showLogin(msg) {
+  document.body.classList.add("locked");
+  $("#loginPassword").value = "";
+  const err = $("#loginError"); err.textContent = msg || ""; err.hidden = !msg;
+  try {
+    const list = await (await fetch("/api/login/students")).json();
+    $("#loginStudent").innerHTML = list.map((u) => `<option value="${u.user_id}">${esc(u.name)}</option>`).join("");
+  } catch (e) { err.textContent = "Cannot reach the CodeLens server. Is it running?"; err.hidden = false; }
+  $("#loginPassword").focus();
+}
+function signedOut(msg) {
+  state.token = null; state.analysis = null; state.userId = null; keepToken(null);
+  history.replaceState(null, "", location.pathname);
+  showLogin(msg);
+}
+async function enterApp(me) {
+  state.role = me.role; state.userId = me.user_id; state.name = me.name; state.analysis = null;
+  $("#whoami").innerHTML = `Signed in as <b>${esc(me.name)}</b> (${me.role === "instructor" ? "teacher" : "student"})`;
+  document.body.classList.remove("locked");
+  try { await loadBase(); } catch (e) { if (!e.stale) $("#view").innerHTML = `<div class="empty">The CodeLens server is not reachable. Start it with <code>python -m backend.app</code>.</div>`; return; }
+  route();
+}
+async function submitLogin(e) {
+  e.preventDefault();
+  const btn = $("#loginBtn"), err = $("#loginError"); busy(btn, true); err.hidden = true;
+  try {
+    const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: loginRole, password: $("#loginPassword").value, user_id: loginRole === "student" ? +$("#loginStudent").value : null }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { err.textContent = data.error || "Sign in failed"; err.hidden = false; $("#loginPassword").select(); return; }
+    state.token = data.token; keepToken(data.token);
+    await enterApp(data);
+  } catch (x) { err.textContent = "Cannot reach the CodeLens server. Is it running?"; err.hidden = false; }
+  finally { busy(btn, false); }
+}
+async function logout() {
+  try { await api("/api/logout", { method: "POST" }); } catch (e) { /* already signed out */ }
+  signedOut("");
 }
 async function boot() {
-  document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => setRole(b.dataset.role)));
+  document.querySelectorAll("[data-login-role]").forEach((b) => (b.onclick = () => setLoginRole(b.dataset.loginRole)));
+  $("#loginForm").onsubmit = submitLogin;
+  $("#logout").onclick = logout;
   $("#assignment").onchange = (e) => { state.aid = +e.target.value; state.analysis = null; render(); };
-  $("#user").onchange = (e) => { state.userId = +e.target.value; render(); };
   $("#modalClose").onclick = closeModal;
   $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
-  window.addEventListener("hashchange", route);
-  try { await loadBase(); } catch (e) { $("#view").innerHTML = `<div class="empty">The CodeLens server is not reachable. Start it with <code>python -m backend.app</code>.</div>`; return; }
-  route();
+  window.addEventListener("hashchange", () => { if (state.token) route(); });
+  const t = savedToken();
+  if (t) {
+    state.token = t;
+    try { const res = await fetch("/api/me", { headers: { Authorization: "Bearer " + t } }); if (res.ok) return enterApp(await res.json()); } catch (e) { /* fall through to sign-in */ }
+    state.token = null; keepToken(null);
+  }
+  showLogin("");
 }
 boot();

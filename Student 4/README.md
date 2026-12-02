@@ -8,10 +8,22 @@ and scalability experiments. Nothing outside this folder is changed.
 cd "Student 4"
 pip install -r requirements.txt
 python -m backend.app            # http://127.0.0.1:5000  (needs GCC on PATH)
-python -m pytest tests           # 44 tests
+python -m pytest tests           # 55 tests
 python experiments/run_sscd_evaluation.py
 python experiments/run_scalability.py 50,100,200,400,600
 ```
+
+## Sign in
+
+The dashboard opens on a sign-in page. Pick **Teacher** or **Student** and enter the password.
+Teachers see every page. A student also picks an account and sees only their own submissions.
+The server checks the password and gives the browser a session token, so the role cannot be
+changed by editing a request header. Five wrong passwords in a minute lock that address out for a minute.
+
+The repository stores only salted password hashes (`backend/auth.py`), not the passwords.
+To use other passwords, set `CODELENS_TEACHER_PASSWORD` and `CODELENS_STUDENT_PASSWORD` before
+starting the server. All students share one password, and the student names on the sign-in page
+are public. This is a classroom demo login, not a full account system.
 
 ## What is where
 
@@ -23,6 +35,7 @@ python experiments/run_scalability.py 50,100,200,400,600
 | Statistical analysis (mean, std dev, z-scores, histograms, outliers) | Statistics view; `analysis/statistics/outliers.py` |
 | SSCD evaluation (Experiments 4, 5, 9 on real clones) | `analysis/sscd_eval.py`, `experiments/run_sscd_evaluation.py`, SSCD evaluation view |
 | Scalability (Experiments 8, 9) | `backend/services.py` `scalability`, `experiments/run_scalability.py`, Scalability view |
+| Sign-in page and password check | `frontend/index.html` (sign-in form), `frontend/app.js` (sign-in code), `backend/auth.py`, `backend/app.py` (`/api/login`), `tests/test_login.py` |
 | Fast edit distance and LCS (bit-parallel, checked against the DP) | `analysis/similarity/fast_edit.py` |
 | Real data | `datasets/sscd/` (SSCD `dataset_c`, MIT licence) |
 | Saved results | `experiments/results/` |
