@@ -21,8 +21,26 @@ TRANSFORMS = [
 ]
 
 
+def _indent_unit(code):
+    """The indentation the program already uses: a tab, or a run of spaces."""
+    for line in code.splitlines():
+        if line[:1] == "\t":
+            return "\t"
+        if line[:1] == " " and line.strip():
+            return line[:len(line) - len(line.lstrip(" "))]
+    return ""
+
+
 def whitespace(code, seed=0):
-    """Re-indent with tabs or 4 spaces, collapse/insert blank lines."""
+    """Re-indent with a DIFFERENT unit (tab / 2 / 4 spaces), collapse or insert blank lines.
+
+    The unit the program already uses is skipped, so the edit always changes
+    the raw text (otherwise e.g. 4-space code re-indented with 4 spaces would be
+    identical and the demo would show no effect).
+    """
+    current = _indent_unit(code)
+    units = [u for u in ("\t", "  ", "    ") if u != current]
+    unit = units[seed % len(units)]
     out, depth = [], 0
     for line in code.splitlines():
         s = line.strip()
@@ -33,7 +51,7 @@ def whitespace(code, seed=0):
         if s.startswith("#"):
             out.append(s)
         else:
-            out.append(("\t" if seed % 2 == 0 else "    ") * depth + s)
+            out.append(unit * depth + s)
         if s.endswith("{"):
             depth += 1
     sep = "\n\n" if seed % 3 == 2 else "\n"
