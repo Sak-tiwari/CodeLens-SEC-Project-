@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="CodeLens compiles and tests C submissions, compares every pair with five similarity measures and flags unusual pairs for a teacher to review.">
+<title>CodeLens: see the structure behind the code</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307090d'/%3E%3Ccircle cx='14' cy='14' r='8.5' fill='none' stroke='%23c9ced3' stroke-width='2.6'/%3E%3Cpath d='M20.5 20.5L27 27' stroke='%23c9ced3' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M11.5 10.8L8.8 14l2.7 3.2M16.5 10.8l2.7 3.2-2.7 3.2' fill='none' stroke='%2360a5fa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- ============================================================ top bar -->
+<header class="nav" id="top">
+  <a class="brand" href="#top" aria-label="CodeLens home">
+    <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+      <circle cx="14" cy="14" r="8.5" fill="none" stroke="#c9ced3" stroke-width="2.4"/>
+      <path d="M20.6 20.6L27.5 27.5" stroke="#8a9096" stroke-width="3.6" stroke-linecap="round"/>
+      <path d="M11.4 10.6L8.6 14l2.8 3.4M16.6 10.6l2.8 3.4-2.8 3.4" fill="none" stroke="#60a5fa" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>Code<b>Lens</b></span>
+  </a>
+  <nav aria-label="Page sections">
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#contact">Contact</a>
+  </nav>
+  <a class="btn btn-primary btn-sm" data-login href="/">Try Codelens</a>
+</header>
+
+<main id="main">
+
+<!-- ============================================================ hero (scroll-driven) -->
+<section class="hero" id="hero" aria-labelledby="hero-title">
+  <div class="hero-pin">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="dot"></span>C assessment &amp; structural similarity</p>
+      <h1 id="hero-title">See the structure <br>behind the code.</h1>
+      <p class="lede">CodeLens compiles and tests every C submission, compares each pair with five similarity measures, and flags the unusual ones for a teacher to review.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" id="heroCta" data-login href="/">Try Codelens <span aria-hidden="true">&rarr;</span></a>
+        <a class="btn btn-ghost" href="#how">How it works</a>
+      </div>
+      <p class="fine">A pair is only ever marked <em>for review</em>. A person makes the final call.</p>
+    </div>
+
+    <div class="stage" id="stage">
+      <!-- PowerShell-style window -->
+      <div class="term" id="term" role="img" aria-label="A PowerShell window running a CodeLens scan over C submissions">
+        <div class="term-bar">
+          <span class="ps-icon" aria-hidden="true">&gt;_</span>
+          <span class="term-title">Windows PowerShell</span>
+          <span class="win-ctl" aria-hidden="true"><i>&#x2013;</i><i>&#x25A2;</i><i>&#x2715;</i></span>
+        </div>
+        <pre class="term-body" aria-hidden="true"><span class="c-dim">PS C:\lab3&gt;</span> <span class="c-cmd">Get-Content</span> <span class="c-str">.\alice\sum.c</span>
+<span class="c-kw">#include</span> <span class="c-str">&lt;stdio.h&gt;</span>
+
+<span class="c-kw">int</span> <span class="c-fn">main</span>(<span class="c-kw">void</span>) {
+    <span class="c-kw">int</span> n, x, total = <span class="c-num">0</span>;
+    <span class="c-fn">scanf</span>(<span class="c-str">"%d"</span>, &amp;n);
+    <span class="c-kw">for</span> (<span class="c-kw">int</span> i = <span class="c-num">0</span>; i &lt; n; i++) {
+        <span class="c-fn">scanf</span>(<span class="c-str">"%d"</span>, &amp;x);
+        total += x;   <span class="c-com">// running sum</span>
+    }
+    <span class="c-fn">printf</span>(<span class="c-str">"%d\n"</span>, total);
+    <span class="c-kw">return</span> <span class="c-num">0</span>;
+}
+
+<span class="c-dim">PS C:\lab3&gt;</span> <span class="c-cmd">codelens scan</span> <span class="c-str">.\submissions</span> <span class="c-flag">--threshold</span> <span class="c-num">0.75</span><span class="caret" id="caret"></span>
+<span class="out" data-at="0.18">  tokenizing 42 submissions ............. <span class="c-ok">done</span></span>
+<span class="out" data-at="0.34">  comparing 861 pairs, 5 measures ....... <span class="c-ok">done</span></span>
+<span class="out" data-at="0.50">  z-scores: mean 0.41, sd 0.12</span>
+<span class="out" data-at="0.66">  <span class="c-hit">review</span>  alice.c &lt;-&gt; bob.c     <span class="c-num">0.91</span>  z=<span class="c-num">4.2</span></span>
+<span class="out" data-at="0.80">  <span class="c-hit">review</span>  dev.c   &lt;-&gt; erin.c    <span class="c-num">0.84</span>  z=<span class="c-num">3.6</span></span></pre>
+      </div>
+
+      <!-- Magnifying glass: starts inside the window, rotates and emerges with scroll -->
+      <div class="glass-clip" id="glassClip" aria-hidden="true">
+        <div class="glass" id="glass">
+          <div class="lens-light"></div>
+          <svg viewBox="0 0 200 270" class="glass-svg">
+            <defs>
+              <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#f3f5f7"/>
+                <stop offset=".22" stop-color="#a7aeb6"/>
+                <stop offset=".42" stop-color="#e7eaed"/>
+                <stop offset=".63" stop-color="#6c737b"/>
+                <stop offset=".82" stop-color="#cfd4d9"/>
+                <stop offset="1" stop-color="#858b92"/>
+              </linearGradient>
+              <linearGradient id="steelThin" x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#5a6067"/>
+                <stop offset=".5" stop-color="#d7dbdf"/>
+                <stop offset="1" stop-color="#4a4f55"/>
+              </linearGradient>
+              <radialGradient id="glassFill" cx=".36" cy=".32" r=".78">
+                <stop offset="0" stop-color="#ffffff" stop-opacity=".10"/>
+                <stop offset=".55" stop-color="#cbd6e0" stop-opacity=".04"/>
+                <stop offset=".92" stop-color="#9fb0c0" stop-opacity=".16"/>
+                <stop offset="1" stop-color="#7d8c9b" stop-opacity=".2"/>
+              </radialGradient>
+              <linearGradient id="handleGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#111214"/>
+                <stop offset=".3" stop-color="#3d4147"/>
+                <stop offset=".55" stop-color="#25282c"/>
+                <stop offset="1" stop-color="#0c0d0f"/>
+              </linearGradient>
+              <linearGradient id="ferrule" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#6c737b"/>
+                <stop offset=".35" stop-color="#eef1f3"/>
+                <stop offset=".65" stop-color="#9aa1a9"/>
+                <stop offset="1" stop-color="#555b62"/>
+              </linearGradient>
+            </defs>
+            <!-- handle -->
+            <rect x="90" y="174" width="20" height="22" rx="2" fill="url(#ferrule)"/>
+            <rect x="88" y="192" width="24" height="6" rx="2" fill="url(#steelThin)"/>
+            <rect x="85" y="197" width="30" height="70" rx="13" fill="url(#handleGrad)"/>
+            <path d="M92 212h16M92 222h16M92 232h16M92 242h16" stroke="#08090a" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+            <path d="M93 203v58" stroke="#ffffff" stroke-opacity=".08" stroke-width="3" stroke-linecap="round"/>
+            <!-- lens -->
+            <circle cx="100" cy="100" r="72" fill="url(#glassFill)"/>
+            <!-- rim -->
+            <circle cx="100" cy="100" r="78" fill="none" stroke="url(#steel)" stroke-width="13"/>
+            <circle cx="100" cy="100" r="71.4" fill="none" stroke="#2f343a" stroke-width="1.3"/>
+            <circle cx="100" cy="100" r="84.6" fill="none" stroke="#1e2226" stroke-width="1.2"/>
+            <!-- reflections -->
+            <path d="M48 86 A54 54 0 0 1 90 47" fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/>
+            <ellipse cx="62" cy="58" rx="8" ry="4.5" transform="rotate(-42 62 58)" fill="#ffffff" opacity=".35"/>
+            <path d="M146 122 A50 50 0 0 1 124 146" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <button class="scroll-cue" id="scrollCue" type="button" aria-label="Scroll to try CodeLens">
+      <span>Scroll to try</span>
+      <svg viewBox="0 0 16 24" width="14" height="22" aria-hidden="true"><rect x="1" y="1" width="14" height="22" rx="7" fill="none" stroke="currentColor" stroke-width="1.5"/><circle class="wheel" cx="8" cy="7" r="1.8" fill="currentColor"/></svg>
+    </button>
+  </div>
+</section>
+
+<!-- ============================================================ features -->
+<section class="section" id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <p class="label">01 / What it does</p>
+    <h2 id="features-title">One tool, two sides of the classroom.</h2>
+    <div class="split">
+      <article class="panel">
+        <h3><span class="tag">Students</span>Submit, run, learn</h3>
+        <ul class="ticks">
+          <li>Upload a C program and get it compiled with GCC straight away.</li>
+          <li>See each test case: pass, wrong answer, compile error, crash or timeout.</li>
+          <li>Resubmit as often as allowed. Every version is kept.</li>
+          <li>Only your own work is visible to you.</li>
+        </ul>
+      </article>
+      <article class="panel">
+        <h3><span class="tag">Teachers</span>Review what matters</h3>
+        <ul class="ticks">
+          <li>Similarity heatmap and cluster graph for a whole assignment.</li>
+          <li>z-scores pick out pairs that are unusual <em>for this class</em>, not by a fixed cutoff.</li>
+          <li>Side-by-side pair viewer with a per-measure score breakdown and reasons.</li>
+          <li>Adjustable threshold, n-gram size and measure weights.</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ how it works -->
+<section class="section alt" id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <p class="label">02 / How it works</p>
+    <h2 id="how-title">From source file to review list.</h2>
+    <ol class="steps">
+      <li><b>Normalize</b><span>Comments, names and literals are normalized, so renaming variables does not hide a copy.</span></li>
+      <li><b>Compare</b><span>Every pair is scored by edit distance, token cosine, n-gram overlap, length ratio and LCS, then combined.</span></li>
+      <li><b>Flag</b><span>Scores are turned into z-scores across the class. Pairs above z&nbsp;=&nbsp;2 are marked for review.</span></li>
+      <li><b>Decide</b><span>A teacher opens the pair, reads both programs and the reasons, and makes the judgement.</span></li>
+    </ol>
+    <div class="facts">
+      <div><b>80 / 80</b><span>known clone pairs found on the SSCD benchmark at threshold 0.70</span></div>
+      <div><b>0 / 160</b><span>sampled non-clone pairs flagged at the same threshold</span></div>
+      <div><b>~1.9 s</b><span>to analyse 600 submissions (179,700 pairs)</span></div>
+    </div>
+    <p class="note">Benchmark figures come from the project's own evaluation. The threshold was chosen on the same data, so treat them as an upper bound.</p>
+  </div>
+</section>
+
+<!-- ============================================================ try -->
+<section class="section try" aria-labelledby="try-title">
+  <div class="wrap try-inner">
+    <div>
+      <h2 id="try-title">Ready to look closer?</h2>
+      <p>Sign in as a teacher or a student and open a real assignment.</p>
+    </div>
+    <a class="btn btn-primary btn-lg" data-login href="/">Try Codelens <span aria-hidden="true">&rarr;</span></a>
+  </div>
+</section>
+
+<!-- ============================================================ contact -->
+<section class="section" id="contact" aria-labelledby="contact-title">
+  <div class="wrap contact">
+    <div>
+      <p class="label">03 / Contact</p>
+      <h2 id="contact-title">Talk to us.</h2>
+      <p class="muted">Questions about using CodeLens in a course, a bug you found, or feedback on the project. We read every message.</p>
+    </div>
+    <form id="contactForm" class="form" novalidate>
+      <div class="row2">
+        <label>Name<input name="name" type="text" autocomplete="name" required maxlength="80"><small class="err" data-for="name"></small></label>
+        <label>Email<input name="email" type="email" autocomplete="email" required maxlength="120"><small class="err" data-for="email"></small></label>
+      </div>
+      <label>I am a / this is about
+        <select name="topic" required>
+          <option value="">Choose one</option>
+          <option>Teacher: using CodeLens in a course</option>
+          <option>Student: question about my submissions</option>
+          <option>Bug report</option>
+          <option>Feedback or other</option>
+        </select>
+        <small class="err" data-for="topic"></small>
+      </label>
+      <label>Message<textarea name="message" rows="5" required minlength="10" maxlength="2000"></textarea><small class="err" data-for="message"></small></label>
+      <button class="btn btn-primary" type="submit" id="contactBtn">Send message</button>
+      <div class="sent" id="contactSent" role="status" hidden></div>
+    </form>
+  </div>
+</section>
+
+</main>
+
+<!-- ============================================================ footer + legal -->
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <div>
+      <a class="brand" href="#top"><span>Code<b>Lens</b></span></a>
+      <p class="muted">A student project: IAPC Semester 3, CSE, Problem Statement 3.</p>
+    </div>
+    <nav aria-label="Legal">
+      <button type="button" data-legal="privacy">Privacy Policy</button>
+      <button type="button" data-legal="terms">Terms of Service</button>
+      <button type="button" data-legal="aup">Acceptable Use</button>
+    </nav>
+  </div>
+  <div class="wrap copy">&copy; <span id="year">2026</span> CodeLens. All rights reserved.</div>
+</footer>
+
+<dialog class="legal" id="legal-privacy" aria-labelledby="lp-t">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="lp-t">Privacy Policy</h2>
+  <p>CodeLens stores what you submit: your name as shown in the course, your source code, and the compile and test results. Teachers of the course can see all submissions and their similarity scores. Students can see only their own.</p>
+  <p>Source code is compared only with other submissions to the same assignment. It is not shared outside the course or used to train any model.</p>
+  <p>The contact form on this page does not send data anywhere unless the site owner connects it to a mail service. Sign-in sessions are kept in your browser tab and end when you sign out or close it.</p>
+  <p>To have your data removed, contact your course teacher.</p>
+</dialog>
+
+<dialog class="legal" id="legal-terms" aria-labelledby="lt-t">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="lt-t">Terms of Service</h2>
+  <p>CodeLens is provided as an educational tool, as is, without warranty. It is a student project and may change or be unavailable at any time.</p>
+  <p>Similarity scores are signals, not verdicts. CodeLens never decides that work was copied. Any academic decision is made by a person, following the institution's own rules.</p>
+  <p>You keep ownership of the code you submit. By submitting you allow the course staff to run, test and compare it for assessment.</p>
+</dialog>
+
+<dialog class="legal" id="legal-aup" aria-labelledby="la-t">
+  <form method="dialog"><button class="x" aria-label="Close">&times;</button></form>
+  <h2 id="la-t">Acceptable Use</h2>
+  <ul>
+    <li>Submit only programs written for the assignment.</li>
+    <li>Do not submit code meant to harm the server, read other files, use the network or run for a long time on purpose.</li>
+    <li>Do not try to sign in with an account or role that is not yours.</li>
+    <li>Do not use similarity results to accuse anyone without a teacher's review.</li>
+  </ul>
+  <p>Breaking these rules may lead to loss of access and will be reported to the course teacher.</p>
+</dialog>
+
+<script src="hero.js"></script>
+</body>
+</html>

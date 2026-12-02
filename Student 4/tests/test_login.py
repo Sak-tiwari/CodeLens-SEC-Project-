@@ -39,6 +39,14 @@ class TestLogin(unittest.TestCase):
         names = self.c.get("/api/login/students").get_json()
         self.assertTrue(names and set(names[0]) == {"user_id", "name"})   # no roles or other fields
 
+    def test_landing_page_is_public(self):
+        r = self.c.get("/landing/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"Try Codelens", r.data)
+        for asset in ("/landing/styles.css", "/landing/hero.js"):
+            self.assertEqual(self.c.get(asset).status_code, 200, asset)
+        self.assertEqual(self.c.get("/landing").status_code, 308)   # redirects to /landing/
+
     def test_wrong_password_is_refused(self):
         self.assertEqual(self.login("instructor", "nope").status_code, 401)
         self.assertEqual(self.login("instructor", STUDENT).status_code, 401)   # student password is not the teacher one
