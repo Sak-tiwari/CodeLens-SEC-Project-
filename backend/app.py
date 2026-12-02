@@ -25,6 +25,29 @@ def require_instructor():
         abort(403, "Instructor access only")
 
 
+MAX_CODE = 50_000   # characters; the same limit for every endpoint that takes source code
+
+
+def _number(value, name, kind=int, lo=None, hi=None):
+    """Convert a request value to int/float or answer 400 (never a 500)."""
+    try:
+        v = kind(value)
+    except (TypeError, ValueError):
+        abort(400, f"{name} must be a number")
+    if (lo is not None and v < lo) or (hi is not None and v > hi):
+        abort(400, f"{name} must be between {lo} and {hi}")
+    return v
+
+
+def _code(value, name="Source code"):
+    """Validate submitted source text: a non-empty string within MAX_CODE."""
+    if not isinstance(value, str) or not value.strip():
+        abort(400, f"{name} is empty")
+    if len(value) > MAX_CODE:
+        abort(400, f"{name} too large (50 KB limit)")
+    return value
+
+
 @app.errorhandler(403)
 @app.errorhandler(404)
 @app.errorhandler(400)
@@ -80,15 +103,13 @@ def submit(aid):
     if not svc.one("SELECT 1 x FROM assignments WHERE assignment_id=?", (aid,)):
         abort(404, "Unknown assignment")
     data = request.get_json(silent=True) or {}
-    code = data.get("source_code") or ""
-    if not code.strip():
-        abort(400, "Source code is empty")
-    if len(code) > 50_000:
-        abort(400, "Source code too large (50 KB limit)")
-    uid = data.get("user_id")
-    if not uid:
+    code = _code(data.get("source_code"))
+    if not data.get("user_id"):
         abort(400, "user_id required")
-    sid = svc.add_submission(aid, int(uid), code, origin=data.get("origin", "upload"))
+    uid = _number(data["user_id"], "user_id")
+    if not svc.one("SELECT 1 x FROM users WHERE user_id=?", (uid,)):
+        abort(404, "Unknown user")
+    sid = svc.add_submission(aid, uid, code, origin=str(data.get("origin", "upload"))[:20])
     return jsonify(svc.submission_detail(sid)), 201
 
 
@@ -138,10 +159,16 @@ def pair(a, b):
 def demo_compare():
     require_instructor()
     d = request.get_json(silent=True) or {}
-    a, b = d.get("a", ""), d.get("b", "")
-    if not a.strip() or not b.strip():
+    if not (isinstance(d.get("a"), str) and d["a"].strip() and isinstance(d.get("b"), str) and d["b"].strip()):
         abort(400, "Both programs are required")
-    return jsonify(svc.ANALYSIS.pair(a[:50_000], b[:50_000], float(d.get("threshold", 0.75)), int(d.get("n", 3)), d.get("weights")))
+    a, b = _code(d["a"], "Program A"), _code(d["b"], "Program B")
+    threshold = _number(d.get("threshold", 0.75), "threshold", float, 0.0, 1.0)
+    n = _number(d.get("n", 3), "n", int, 2, 5)
+    weights = d.get("weights")
+    if weights is not None and not (isinstance(weights, dict) and
+                                    all(isinstance(v, (int, float)) for v in weights.values())):
+        abort(400, "weights must be an object of numbers")
+    return jsonify(svc.ANALYSIS.pair(a, b, threshold, n, weights))
 
 
 @app.get("/api/demo/pipeline/<int:sid>")
@@ -158,7 +185,12 @@ def demo_pipeline(sid):
 @app.post("/api/demo/pipeline")
 def demo_pipeline_code():
     require_instructor()
-    return jsonify(representations((request.get_json(silent=True) or {}).get("code", "")[:50_000]))
+    code = (request.get_json(silent=True) or {}).get("code", "")
+    if not isinstance(code, str):
+        abort(400, "code must be text")
+    if len(code) > MAX_CODE:
+        abort(400, "Source code too large (50 KB limit)")
+    return jsonify(representations(code))
 
 
 @app.get("/api/demo/transformations/<int:sid>")
@@ -174,15 +206,18 @@ def demo_transformations(sid):
 def demo_plant():
     """Submit a disguised copy of an existing submission as 'Demo Student' and run the full pipeline."""
     require_instructor()
-    from analysis.transforms import apply_transform
+    from analysis.transforms import TRANSFORMS, apply_transform
     d = request.get_json(silent=True) or {}
-    s = svc.submission_detail(int(d.get("submission_id", 0)))
+    s = svc.submission_detail(_number(d.get("submission_id", 0), "submission_id"))
     if not s:
         abort(404, "Unknown submission")
-    code = apply_transform(s["source_code"], d.get("kind", "rename"), seed=int(d.get("seed", 2)))
+    kind = d.get("kind", "rename")
+    if kind not in {t[1] for t in TRANSFORMS}:
+        abort(400, "Unknown transformation: " + str(kind)[:40])
+    code = apply_transform(s["source_code"], kind, seed=_number(d.get("seed", 2), "seed", int, 0, 10_000))
     if code is None:
         abort(400, "That transformation does not apply to this program")
-    uid = svc.get_or_create_user(d.get("student") or "Demo Student")
+    uid = svc.get_or_create_user(str(d.get("student") or "Demo Student")[:60])
     sid = svc.add_submission(s["assignment_id"], uid, code, origin="demo-copy")
     return jsonify(svc.submission_detail(sid)), 201
 
