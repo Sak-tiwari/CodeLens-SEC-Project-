@@ -3,6 +3,9 @@
 Run from the repository root:   python -m backend.app
 """
 import os
+import re
+import threading
+import time
 
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 
@@ -17,7 +20,7 @@ app = Flask(__name__, static_folder=os.path.join(ROOT, "frontend"), static_url_p
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
 app.config["REQUIRE_LOGIN"] = True   # create_app(require_login=False) turns the login off (tests only)
 
-PUBLIC_API = {"/api/login", "/api/login/students"}
+PUBLIC_API = {"/api/login", "/api/login/students", "/api/contact"}
 
 
 @app.before_request
@@ -65,6 +68,45 @@ def index():
 def landing():
     """Public landing page. Its "Try Codelens" buttons lead to the sign-in page at "/"."""
     return send_from_directory(os.path.join(app.static_folder, "landing"), "index.html")
+
+
+_contact_hits, _contact_lock = {}, threading.Lock()
+CONTACT_LIMIT, CONTACT_WINDOW = 5, 600   # 5 messages per 10 minutes per address
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@app.post("/api/contact")
+def contact():
+    """Public: the landing page's contact form. Stores one row in CLIENT_INFO."""
+    addr, now = request.remote_addr or "?", time.time()
+    with _contact_lock:
+        recent = [t for t in _contact_hits.get(addr, []) if now - t < CONTACT_WINDOW]
+        _contact_hits[addr] = recent
+        if len(recent) >= CONTACT_LIMIT:
+            return jsonify(error="Too many messages. Please try again later."), 429
+    data = request.get_json(silent=True) or {}
+    f = {k: (data.get(k) if isinstance(data.get(k), str) else "").strip() for k in ("name", "email", "topic", "message")}
+    if not f["name"] or len(f["name"]) > 80:
+        abort(400, "Please enter your name (up to 80 characters).")
+    if not EMAIL_RE.match(f["email"]) or len(f["email"]) > 120:
+        abort(400, "Please enter a valid email address.")
+    if not f["topic"] or len(f["topic"]) > 120:
+        abort(400, "Please choose what the message is about.")
+    if not 10 <= len(f["message"]) <= 2000:
+        abort(400, "The message must be between 10 and 2000 characters.")
+    with db.connect() as c:
+        cid = c.execute("INSERT INTO CLIENT_INFO(name, email, topic, message) VALUES (?,?,?,?)",
+                        (f["name"], f["email"], f["topic"], f["message"])).lastrowid
+    with _contact_lock:
+        _contact_hits.setdefault(addr, []).append(now)   # only saved messages count towards the limit
+    return jsonify(ok=True, client_id=cid), 201
+
+
+@app.get("/api/client-info")
+def client_info():
+    """Teachers only: every stored contact message, newest first."""
+    require_instructor()
+    return jsonify(svc.rows("SELECT client_id, name, email, topic, message, submitted_at FROM CLIENT_INFO ORDER BY client_id DESC"))
 
 
 @app.get("/api/login/students")

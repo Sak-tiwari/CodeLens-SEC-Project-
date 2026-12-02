@@ -8,7 +8,7 @@ and scalability experiments. Nothing outside this folder is changed.
 cd "Student 4"
 pip install -r requirements.txt
 python -m backend.app            # http://127.0.0.1:5000  (needs GCC on PATH)
-python -m pytest tests           # 55 tests
+python -m pytest tests           # 70 tests
 python experiments/run_sscd_evaluation.py
 python experiments/run_scalability.py 50,100,200,400,600
 ```
@@ -24,6 +24,14 @@ The repository stores only salted password hashes (`backend/auth.py`), not the p
 To use other passwords, set `CODELENS_TEACHER_PASSWORD` and `CODELENS_STUDENT_PASSWORD` before
 starting the server. All students share one password, and the student names on the sign-in page
 are public. This is a classroom demo login, not a full account system.
+
+## Contact messages (CLIENT_INFO)
+
+The landing page's contact form posts to `/api/contact`, which saves one row per message in the
+`CLIENT_INFO` table (`client_id, name, email, topic, message, submitted_at`) of `codelens.db`.
+Only a signed-in teacher can read them, at `/api/client-info`. At most 5 saved messages per
+address every 10 minutes. "Reset demo data" clears the demo tables but keeps `CLIENT_INFO`.
+To look at them directly: `sqlite3 codelens.db "SELECT * FROM CLIENT_INFO"`.
 
 ## What is where
 

@@ -18,9 +18,10 @@ function onNavigateToLogin(event) {
   setTimeout(() => window.location.assign(LOGIN_URL), 220);
 }
 
-/* Contact form: leave null to keep it client-side only (shows a confirmation, sends nothing).
-   Set to a URL that accepts a JSON POST {name, email, topic, message} to really send it.  */
-const CONTACT_ENDPOINT = null;
+/* Contact form: POSTs {name, email, topic, message} as JSON. The CodeLens server saves each one
+   as a row in the CLIENT_INFO table (backend/app.py, /api/contact). Set to null for a
+   client-side-only demo that stores nothing.                                              */
+const CONTACT_ENDPOINT = "/api/contact";
 
 /* ================================================================== helpers */
 const $ = (s, el = document) => el.querySelector(s);
@@ -141,14 +142,14 @@ form.addEventListener("submit", async (ev) => {
   try {
     if (CONTACT_ENDPOINT) {
       const res = await fetch(CONTACT_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-      if (!res.ok) throw new Error(res.statusText);
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || res.statusText); }
     }
-    sent.textContent = `Thanks, ${data.name.trim().split(/\s+/)[0]}. Your message about "${data.topic}" is ready, and we will reply to ${data.email.trim()}.`;
+    sent.textContent = `Thanks, ${data.name.trim().split(/\s+/)[0]}. Your message about "${data.topic}" has been received.`;
     sent.hidden = false;
     form.reset();
     fields.forEach((f) => f.removeAttribute("aria-invalid"));
   } catch (e) {
-    sent.textContent = "Sorry, the message could not be sent. Please try again in a moment.";
+    sent.textContent = (e && e.message && !/fetch|network|load failed/i.test(e.message)) ? e.message : "Sorry, the message could not be sent. Please try again in a moment.";
     sent.hidden = false;
   } finally {
     sendBtn.disabled = false; sendBtn.textContent = "Send message";
